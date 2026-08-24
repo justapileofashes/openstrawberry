@@ -4,12 +4,15 @@ import type { BrowserSnapshot, BrowserTabState } from "../shared/browser.js";
 import {
   activeTab,
   activeTabId,
+  advanceRail,
   faviconFallbackLabel,
   focusedTab,
   sameViewport,
   groupForTab,
   hiddenCountForGroup,
   railTabsForPane,
+  reconcileRail,
+  type RailEntry,
   showsCommandCenter,
   tabAccessibleName,
   tabsForPane,
@@ -85,6 +88,70 @@ describe("tab groups in the rail", () => {
     });
 
     expect(hiddenCountForGroup(state, "primary", "group-1")).toBe(1);
+  });
+});
+
+describe("rail arrivals and departures", () => {
+  const settled = (...ids: readonly string[]): readonly RailEntry[] =>
+    ids.map((id) => ({ tab: tab({ id }), phase: "settled" as const }));
+
+  const shape = (entries: readonly RailEntry[]): readonly string[] =>
+    entries.map((entry) => `${entry.tab.id}:${entry.phase}`);
+
+  it("marks a tab that was not there before as arriving", () => {
+    const next = [tab({ id: "tab-1" }), tab({ id: "tab-2" })];
+    expect(shape(reconcileRail(settled("tab-1"), next, true))).toEqual([
+      "tab-1:settled",
+      "tab-2:entering"
+    ]);
+  });
+
+  it("keeps a closed tab in the lane it held", () => {
+    const previous = settled("tab-1", "tab-2", "tab-3");
+    const next = [tab({ id: "tab-1" }), tab({ id: "tab-3" })];
+
+    // Second, not last: the lane has to close where the tab was.
+    expect(shape(reconcileRail(previous, next, true))).toEqual([
+      "tab-1:settled",
+      "tab-2:leaving",
+      "tab-3:settled"
+    ]);
+  });
+
+  it("holds a ghost across further updates until it is advanced", () => {
+    const once = reconcileRail(settled("tab-1", "tab-2"), [tab({ id: "tab-1" })], true);
+    const again = reconcileRail(once, [tab({ id: "tab-1", title: "Renamed" })], true);
+
+    expect(shape(again)).toEqual(["tab-1:settled", "tab-2:leaving"]);
+  });
+
+  it("re-runs the arrival for a tab that comes back mid-exit", () => {
+    // Expanding a group re-adds the same ids, and a tab halfway to nothing
+    // cannot simply be declared settled.
+    const ghosted = reconcileRail(settled("tab-1", "tab-2"), [tab({ id: "tab-1" })], true);
+    const returned = reconcileRail(ghosted, [tab({ id: "tab-1" }), tab({ id: "tab-2" })], true);
+
+    expect(shape(returned)).toEqual(["tab-1:settled", "tab-2:entering"]);
+  });
+
+  it("takes the snapshot as it is when motion is off", () => {
+    // No arrivals to play, and no ghosts: nothing would ever clear them.
+    const ghosted = reconcileRail(settled("tab-1", "tab-2"), [tab({ id: "tab-1" })], true);
+    expect(shape(reconcileRail(ghosted, [tab({ id: "tab-1" })], false))).toEqual([
+      "tab-1:settled"
+    ]);
+  });
+
+  it("settles an arrival and drops a departure", () => {
+    const entries = reconcileRail(settled("tab-1", "tab-2"), [tab({ id: "tab-3" })], true);
+    expect(shape(entries)).toEqual(["tab-1:leaving", "tab-2:leaving", "tab-3:entering"]);
+
+    const advanced = advanceRail(advanceRail(entries, "tab-1"), "tab-3");
+    expect(shape(advanced)).toEqual(["tab-2:leaving", "tab-3:settled"]);
+  });
+
+  it("ignores a tab that is no longer drawn", () => {
+    expect(shape(advanceRail(settled("tab-1"), "tab-gone"))).toEqual(["tab-1:settled"]);
   });
 });
 

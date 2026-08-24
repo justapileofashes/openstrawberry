@@ -18,7 +18,7 @@ import {
   VolumeX,
   X
 } from "lucide-react";
-import type { BrowserPaneId, BrowserSnapshot } from "../shared/browser.js";
+import type { BrowserPaneId, BrowserSnapshot, BrowserTabState } from "../shared/browser.js";
 import { MAX_BUBBLE_TEXT_LENGTH } from "../shared/bubble.js";
 import { BLANK_PAGE, usesCustomWindowControls } from "../shared/desktop-shell.js";
 import { shouldOfferWizard, type MigrationOverview } from "../shared/migration.js";
@@ -52,10 +52,14 @@ import { applyAppearance, loadAppearance, saveAppearance } from "./settings-stor
 import { startAudioVisualizer, type VisualizerHandle } from "./audio-visualizer.js";
 import {
   activeTabId,
+  advanceRail,
   faviconFallbackLabel,
   focusedTab,
   groupForTab,
   railTabsForPane,
+  reconcileRail,
+  type RailEntry,
+  type RailPhase,
   sameViewport,
   showsCommandCenter,
   tabAccessibleName,
@@ -234,6 +238,95 @@ function Pane({
       data-pane={paneId}
     />
   );
+}
+
+/**
+ * A ghost is cleared when its animation ends. This is the case where one never
+ * does: a window hidden for the whole of the exit fires no animation events at
+ * all, and a lane left open by a tab that closed while nobody was looking would
+ * still be open when they came back.
+ *
+ * It is deliberately far longer than any rail animation. It is a backstop, not a
+ * schedule — if it were tuned to the stylesheet it would be a second copy of the
+ * durations, drifting quietly the first time one of them changed.
+ */
+const RAIL_TRANSITION_BACKSTOP_MS = 1000;
+
+/**
+ * The rail's own view of its tabs, which lags the snapshot by one animation.
+ *
+ * Arrivals and departures are worked out during render rather than in an effect.
+ * An effect would let the browser paint one frame of the settled rail first,
+ * which is the exact jump the animation exists to cover.
+ */
+function useRailEntries(
+  tabs: readonly BrowserTabState[],
+  animate: boolean
+): {
+  readonly entries: readonly RailEntry[];
+  /** Called when a slot's animation ends, and by the backstop above. */
+  readonly settle: (tabId: string) => void;
+} {
+  const [entries, setEntries] = useState<readonly RailEntry[]>([]);
+  const seen = useRef<readonly BrowserTabState[] | null>(null);
+  /*
+   * The rail is empty for the first paint and fills when the first snapshot
+   * arrives, which is a session being restored rather than tabs being opened.
+   * Animating it would greet every launch with the whole rail blooming at once.
+   */
+  const restored = useRef(false);
+  const pending = useRef(new Map<string, { handle: number; phase: RailPhase }>());
+
+  if (seen.current !== tabs) {
+    const settled = !restored.current;
+    seen.current = tabs;
+    if (tabs.length > 0) restored.current = true;
+    setEntries((current) => reconcileRail(current, tabs, animate && !settled));
+  }
+
+  const settle = useCallback((tabId: string): void => {
+    pending.current.delete(tabId);
+    setEntries((current) => advanceRail(current, tabId));
+  }, []);
+
+  useEffect(() => {
+    const timers = pending.current;
+
+    for (const entry of entries) {
+      const existing = timers.get(entry.tab.id);
+      if (existing?.phase === entry.phase) continue;
+      if (existing !== undefined) window.clearTimeout(existing.handle);
+
+      if (entry.phase === "settled") {
+        timers.delete(entry.tab.id);
+        continue;
+      }
+
+      timers.set(entry.tab.id, {
+        phase: entry.phase,
+        handle: window.setTimeout(() => settle(entry.tab.id), RAIL_TRANSITION_BACKSTOP_MS)
+      });
+    }
+
+    // A tab can leave the list without settling: switching motion off replaces
+    // every entry at once, ghosts included.
+    const drawn = new Set(entries.map((entry) => entry.tab.id));
+    for (const [tabId, timer] of timers) {
+      if (drawn.has(tabId)) continue;
+      window.clearTimeout(timer.handle);
+      timers.delete(tabId);
+    }
+  }, [entries, settle]);
+
+  useEffect(() => {
+    const timers = pending.current;
+    return () => {
+      for (const timer of timers.values()) window.clearTimeout(timer.handle);
+      timers.clear();
+    };
+  }, []);
+
+  return { entries, settle };
 }
 
 export function App(): React.JSX.Element {
@@ -752,6 +845,22 @@ export function App(): React.JSX.Element {
 
   const panes = visiblePanes(snapshot);
 
+  /*
+   * Memoised so the identity only changes when the snapshot does. The rail
+   * compares this list against the one it drew last, and a fresh array on every
+   * render — the address field alone re-renders on each keystroke — would read
+   * as every tab arriving again.
+   */
+  const railTabs = useMemo(
+    () =>
+      visiblePanes(snapshot).flatMap((paneId) => railTabsForPane(snapshot, paneId)),
+    [snapshot]
+  );
+  const { entries: railEntries, settle: settleRailSlot } = useRailEntries(
+    railTabs,
+    appearance.motionEnabled && !reducedMotion
+  );
+
   return (
     <div className="shell">
       <AmbientField />
@@ -762,10 +871,14 @@ export function App(): React.JSX.Element {
           {/*
             The rail draws what `railTabsForPane` allows: a collapsed group
             hides its members, except the active tab, which is always shown.
+
+            It also draws what is no longer there. A tab being closed keeps its
+            slot until the exit finishes, so the lane can close behind it rather
+            than the rail snapping shut around a gap.
           */}
-          {panes
-            .flatMap((paneId) => railTabsForPane(snapshot, paneId))
-            .map((tab) => {
+          {railEntries.map((entry) => {
+            const tab = entry.tab;
+            const isLeaving = entry.phase === "leaving";
             const isActive = activeTabId(snapshot, tab.paneId) === tab.id;
             const group = groupForTab(snapshot, tab);
             // The group's name goes into the accessible label, so membership is
@@ -777,7 +890,29 @@ export function App(): React.JSX.Element {
                     group.collapsed ? ", collapsed" : ""
                   }`;
             return (
-              <span className="bubble-host rail-slot" key={tab.id} {...detachedBubbleHandlers}>
+              <span
+                className={`bubble-host rail-slot${
+                  entry.phase === "settled" ? "" : ` is-${entry.phase}`
+                }`}
+                key={tab.id}
+                {...(isLeaving ? {} : detachedBubbleHandlers)}
+                /*
+                  A tab on its way out is a picture of a tab. `inert` takes it
+                  out of the tab order and out of the accessibility tree in one
+                  stroke, so nothing can be focused or announced on a slot that
+                  is closing.
+                */
+                inert={isLeaving}
+                /*
+                  The lane owns the timing, not this file: whatever the
+                  stylesheet says the animation lasts is what a slot waits.
+                  Descendants animate too — the chip, the tick — so only the
+                  slot's own animation counts.
+                */
+                onAnimationEnd={(event) => {
+                  if (event.target === event.currentTarget) settleRailSlot(tab.id);
+                }}
+              >
                 <button
                   type="button"
                   data-group-colour={group?.colour}

@@ -80,6 +80,87 @@ export function railTabsForPane(
   });
 }
 
+/**
+ * The rail as it is drawn, which is not quite the rail as it is.
+ *
+ * A tab that has just been created and a tab that has just been closed both need
+ * to be on screen for longer than they are in the snapshot: one has to condense
+ * in, and the other has to drain out of a lane that closes behind it. The
+ * snapshot has no room for that - it says what is open, full stop - so the
+ * chrome keeps its own list, which is the snapshot plus any tab still playing
+ * its exit.
+ *
+ * A phase is cleared when the slot's animation ends, so the durations live in
+ * the stylesheet alone and nothing here has to be kept in step with them.
+ */
+export type RailPhase = "entering" | "settled" | "leaving";
+
+export interface RailEntry {
+  readonly tab: BrowserTabState;
+  readonly phase: RailPhase;
+}
+
+/**
+ * Folds a new set of rail tabs into the entries currently on screen.
+ *
+ * With `animate` off - reduced motion, or motion switched off in settings - this
+ * is just the snapshot: no arrivals to play and, importantly, no ghosts, since a
+ * ghost that is never animated is never cleared by an animation ending.
+ */
+export function reconcileRail(
+  previous: readonly RailEntry[],
+  next: readonly BrowserTabState[],
+  animate: boolean
+): readonly RailEntry[] {
+  if (!animate) return next.map((tab) => ({ tab, phase: "settled" as const }));
+
+  const before = new Map(previous.map((entry) => [entry.tab.id, entry]));
+
+  const entries: RailEntry[] = next.map((tab) => {
+    const prior = before.get(tab.id);
+    /*
+     * A tab that was draining and came back - expanding a group re-adds the
+     * same ids - arrives again rather than settling. It is halfway to nothing
+     * on screen, and settling it there would snap it back to full size.
+     */
+    const phase: RailPhase =
+      prior === undefined || prior.phase === "leaving" ? "entering" : prior.phase;
+    return { tab, phase };
+  });
+
+  const live = new Set(next.map((tab) => tab.id));
+
+  previous.forEach((entry, index) => {
+    if (live.has(entry.tab.id)) return;
+    // The ghost keeps the position it held, so the lane closes where the tab
+    // was rather than at the foot of the rail.
+    entries.splice(Math.min(index, entries.length), 0, {
+      tab: entry.tab,
+      phase: "leaving"
+    });
+  });
+
+  return entries;
+}
+
+/**
+ * Ends one entry's transition: an arrival settles, a departure is dropped.
+ *
+ * Called when the slot's own animation finishes, and by a backstop timer for the
+ * cases where it never does - a window hidden for the whole of the animation
+ * fires nothing at all, and a tab that stayed a ghost would keep a lane open.
+ */
+export function advanceRail(
+  entries: readonly RailEntry[],
+  tabId: string
+): readonly RailEntry[] {
+  return entries.flatMap((entry) => {
+    if (entry.tab.id !== tabId) return [entry];
+    if (entry.phase === "leaving") return [];
+    return [{ tab: entry.tab, phase: "settled" as const }];
+  });
+}
+
 /** How many members a collapsed group is hiding, for the rail's count badge. */
 export function hiddenCountForGroup(
   snapshot: BrowserSnapshot,

@@ -103,6 +103,9 @@
   --d-fast: 120ms;
   --d-base: 200ms;
   --d-slow: 360ms;
+  /* Between the two: long enough for a collapse to read, short enough that a
+     thing being removed does not hold the eye as long as a thing being made. */
+  --d-exit: 260ms;
 
   /* frame gutter — the gap that lets the ground show behind the glass */
   --frame: 14px;
@@ -724,8 +727,16 @@ body {
    rebound, so the two read as one substance changing shape rather than two
    icons swapping.
    ========================================================= */
+/*
+ * The lane a chip sits in. It is a centring grid box rather than a bare wrapper
+ * because its height animates on arrival and departure, and a chip anchored to
+ * the top of a closing lane would slide upward out of its own centre.
+ */
 .rail-slot {
   position: relative;
+  display: grid;
+  place-items: center;
+  height: 36px;
 }
 
 .rail-mark {
@@ -825,6 +836,147 @@ body {
 .rail-slot:focus-within .rail-close::before {
   opacity: 1;
   transform: scale(1);
+}
+
+/* =========================================================
+   Arrival and departure
+
+   A tab does not appear or disappear; it condenses out of the rail and drains
+   back into it. Both use the three properties the hover morph already uses -
+   scale, blur, opacity - so the rail has one idea of how matter arrives and
+   leaves: out of a diffuse cloud, into a solid mark, and back again.
+
+   Underneath, the lane opens and closes, so the tabs below slide rather than
+   jump. Nothing is clipped while it does: the slot has no `overflow: hidden`,
+   which would have cut the active tick where it sits outside the chip at -9px
+   and squared off the close droplet. The chip simply shrinks toward the middle
+   of a lane that is closing, and the two finish together.
+
+   The negative margin is not decoration. The rail is a flex column with a 5px
+   gap, and a gap cannot be animated per item: a slot collapsed to zero height
+   still has a gap on each side of it, so the rail would close to 10px where 5px
+   belongs, and every tab below would settle one gap too low. The margin
+   swallows exactly one gap.
+   ========================================================= */
+.rail-slot.is-entering {
+  animation: rail-lane-open var(--d-slow) var(--ease);
+}
+
+/*
+ * Settled rather than sprung. The overshoot is in the keyframes, once, at 74%;
+ * an elastic easing on top of it would overshoot each segment in turn and the
+ * chip would arrive with a wobble instead of a rebound.
+ */
+.rail-slot.is-entering .rail-tab {
+  animation: rail-condense var(--d-slow) var(--ease);
+}
+
+/*
+ * A closing tab is scenery. It stays in the tree for as long as the drain takes
+ * - it is marked inert there - and it is taken out of the pointer's reach here,
+ * so a cursor crossing a tab that is already gone cannot light its hover state
+ * or, worse, land on a close button belonging to nothing.
+ */
+.rail-slot.is-leaving {
+  pointer-events: none;
+  animation: rail-lane-close var(--d-exit) var(--ease-mid) forwards;
+}
+
+/*
+ * Symmetric easing on both, and the same duration, because they are one motion:
+ * an accelerating exit would hold the chip at full size over most of the lane's
+ * travel and then drop it, so the tabs below would appear to close over a tab
+ * that was still there.
+ */
+.rail-slot.is-leaving .rail-tab {
+  animation: rail-drain var(--d-exit) var(--ease-mid) forwards;
+}
+
+/*
+ * A new tab is also the active tab, and a full-height tick snapping in beside a
+ * chip that is still condensing reads as two separate events rather than one
+ * arrival. The tick grows with it. Only `height` moves, so the rule's own
+ * `translateY(-50%)` keeps it centred the whole way up.
+ */
+.rail-slot.is-entering .rail-tab.is-active::before {
+  animation: rail-tick-in var(--d-slow) var(--ease-liquid);
+}
+
+@keyframes rail-lane-open {
+  from {
+    height: 0;
+    margin-top: -5px;
+  }
+  to {
+    height: 36px;
+    margin-top: 0;
+  }
+}
+
+@keyframes rail-lane-close {
+  from {
+    height: 36px;
+    margin-top: 0;
+  }
+  to {
+    height: 0;
+    margin-top: -5px;
+  }
+}
+
+@keyframes rail-condense {
+  0% {
+    opacity: 0;
+    transform: scale(0.3);
+    filter: blur(8px);
+  }
+  60% {
+    opacity: 1;
+  }
+  74% {
+    transform: scale(1.05);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+  }
+}
+
+/*
+ * The bulge before the fall: the chip gathers itself slightly larger, the way a
+ * drop does before it lets go, then collapses to a point and blurs out.
+ */
+@keyframes rail-drain {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+  }
+  22% {
+    transform: scale(1.07);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.26);
+    filter: blur(8px);
+  }
+}
+
+@keyframes rail-tick-in {
+  0% {
+    height: 0;
+    opacity: 0;
+  }
+  45% {
+    opacity: 1;
+  }
+  100% {
+    height: 17px;
+    opacity: 1;
+  }
 }
 
 /* =========================================================
