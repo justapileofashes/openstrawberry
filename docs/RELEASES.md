@@ -3,7 +3,7 @@
 **There is no stable release. What is published is an unsigned prerelease.**
 
 OpenStrawberry is an active development build. The current published version is
-**v0.1.1-alpha.1**: five installers, built and verified on their own runners,
+**v0.1.2-alpha.1**: five installers, built and verified on their own runners,
 and **not signed or notarised**. They may be presented as a prerelease download
 — which the README does — and may never be presented as a stable one. No
 artifact produced from this repository today carries a signature.
@@ -17,7 +17,7 @@ opening.
 These names are fixed so packaging, release tooling, and
 [`src/shared/desktop-shell.ts`](../src/shared/desktop-shell.ts) agree on them.
 
-| Platform | Artifact | State at v0.1.1-alpha.1 |
+| Platform | Artifact | State at v0.1.2-alpha.1 |
 |---|---|---|
 | macOS | `OpenStrawberry-mac-universal.dmg` | Published, unsigned |
 | Windows | `OpenStrawberry-win-x64.exe` | Published, unsigned |
@@ -254,7 +254,7 @@ The per-OS buttons live in [`README.md`](../README.md), on the repository
 landing page. They are plain links to release assets — the visitor picks their
 platform by clicking it.
 
-They point at an explicit tag — `v0.1.1-alpha.1` today — not
+They point at an explicit tag — `v0.1.2-alpha.1` today — not
 `releases/latest/download/...`. That path resolves only to the newest *stable*
 release, so while the current build is a prerelease it would 404, which is the
 rule below. The cost is that the links name a version and must be updated when a

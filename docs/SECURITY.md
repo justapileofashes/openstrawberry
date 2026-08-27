@@ -154,7 +154,7 @@ approving one records a decision rather than performing an action.
 ## Residual risks
 
 - **Not audited.** No third party has reviewed this code.
-- **The published installers are unsigned.** v0.1.1-alpha.1 is a prerelease with
+- **The published installers are unsigned.** v0.1.2-alpha.1 is a prerelease with
   no Authenticode signature and no notarisation. SmartScreen and Gatekeeper warn
   about it, and the only integrity claim it carries is HTTPS to GitHub plus the
   published SHA-256 manifest — which establishes that the bytes arrived intact
