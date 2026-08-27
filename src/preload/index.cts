@@ -23,6 +23,7 @@ import type {
   CompanionDraft,
   DOWNLOAD_STATE_EVENT as DownloadStateEvent,
   IPC_CHANNELS,
+  MEETING_STATE_EVENT as MeetingStateEvent,
   PLAN_STATE_EVENT as PlanStateEvent,
   UPDATE_STATE_EVENT as UpdateStateEvent,
   TRACKING_STATE_EVENT as TrackingStateEvent,
@@ -61,6 +62,16 @@ import type {
   PickedBookmarkFile,
   PickedPasswordFile
 } from "../shared/migration.js";
+import type {
+  DraftKind,
+  ExportFormat,
+  MeetingExportResult,
+  MeetingImportResult,
+  MeetingSnapshot,
+  ReviewStatus,
+  UpdateActionItemPayload,
+  UpdateDraftPayload
+} from "../shared/meetings.js";
 
 type Channels = typeof IPC_CHANNELS;
 
@@ -143,7 +154,20 @@ const CHANNEL: Channels = {
   defaultBrowserState: "default-browser:state",
   defaultBrowserRequest: "default-browser:request",
   bubbleShow: "bubble:show",
-  bubbleHide: "bubble:hide"
+  bubbleHide: "bubble:hide",
+  meetingSnapshot: "meeting:snapshot",
+  meetingCreate: "meeting:create",
+  meetingImport: "meeting:import",
+  meetingSetActive: "meeting:set-active",
+  meetingDelete: "meeting:delete",
+  meetingStartProcessing: "meeting:start-processing",
+  meetingCancelProcessing: "meeting:cancel-processing",
+  meetingUpdateDecision: "meeting:update-decision",
+  meetingUpdateQuestion: "meeting:update-question",
+  meetingUpdateAction: "meeting:update-action",
+  meetingCreateDraft: "meeting:create-draft",
+  meetingUpdateDraft: "meeting:update-draft",
+  meetingExport: "meeting:export"
 };
 
 const STATE_EVENT: typeof BrowserStateEvent = "browser:state";
@@ -153,6 +177,7 @@ const DOWNLOAD_EVENT: typeof DownloadStateEvent = "download:state";
 const TRACKING_EVENT: typeof TrackingStateEvent = "tracking:state";
 const PLAN_EVENT: typeof PlanStateEvent = "plan:state";
 const UPDATE_EVENT: typeof UpdateStateEvent = "update:state-changed";
+const MEETING_STATE: typeof MeetingStateEvent = "meeting:state";
 
 async function snapshotCall(channel: string, payload?: unknown): Promise<BrowserSnapshot> {
   return (await electron.ipcRenderer.invoke(channel, payload)) as BrowserSnapshot;
@@ -462,6 +487,97 @@ const api: OpenStrawberryBridge = {
     },
     hide: async (): Promise<void> => {
       await electron.ipcRenderer.invoke(CHANNEL.bubbleHide);
+    }
+  },
+  meetings: {
+    getSnapshot: async (): Promise<MeetingSnapshot> =>
+      (await electron.ipcRenderer.invoke(CHANNEL.meetingSnapshot)) as MeetingSnapshot,
+    createFromText: async (title: string, text: string): Promise<MeetingImportResult> =>
+      (await electron.ipcRenderer.invoke(CHANNEL.meetingCreate, {
+        title,
+        text
+      })) as MeetingImportResult,
+    /*
+     * No argument, and none possible. The trusted process opens the picker, so
+     * the renderer cannot name a file to read - and what comes back carries
+     * counts and warning codes rather than the path that was opened.
+     */
+    importFromFile: async (): Promise<MeetingImportResult> =>
+      (await electron.ipcRenderer.invoke(CHANNEL.meetingImport)) as MeetingImportResult,
+    setActive: async (meetingId: string): Promise<MeetingSnapshot> =>
+      (await electron.ipcRenderer.invoke(CHANNEL.meetingSetActive, {
+        meetingId
+      })) as MeetingSnapshot,
+    deleteMeeting: async (meetingId: string): Promise<MeetingSnapshot> =>
+      (await electron.ipcRenderer.invoke(CHANNEL.meetingDelete, {
+        meetingId
+      })) as MeetingSnapshot,
+    startProcessing: async (
+      meetingId: string,
+      companionId: string,
+      replaceExisting: boolean
+    ): Promise<MeetingSnapshot> =>
+      (await electron.ipcRenderer.invoke(CHANNEL.meetingStartProcessing, {
+        meetingId,
+        companionId,
+        replaceExisting
+      })) as MeetingSnapshot,
+    cancelProcessing: async (meetingId: string): Promise<MeetingSnapshot> =>
+      (await electron.ipcRenderer.invoke(CHANNEL.meetingCancelProcessing, {
+        meetingId
+      })) as MeetingSnapshot,
+    updateDecision: async (
+      meetingId: string,
+      decisionId: string,
+      status: ReviewStatus
+    ): Promise<MeetingSnapshot> =>
+      (await electron.ipcRenderer.invoke(CHANNEL.meetingUpdateDecision, {
+        meetingId,
+        decisionId,
+        status
+      })) as MeetingSnapshot,
+    updateQuestion: async (
+      meetingId: string,
+      questionId: string,
+      status: ReviewStatus
+    ): Promise<MeetingSnapshot> =>
+      (await electron.ipcRenderer.invoke(CHANNEL.meetingUpdateQuestion, {
+        meetingId,
+        questionId,
+        status
+      })) as MeetingSnapshot,
+    updateActionItem: async (patch: UpdateActionItemPayload): Promise<MeetingSnapshot> =>
+      (await electron.ipcRenderer.invoke(CHANNEL.meetingUpdateAction, patch)) as MeetingSnapshot,
+    createDraft: async (
+      meetingId: string,
+      actionItemId: string,
+      kind: DraftKind,
+      companionId: string
+    ): Promise<MeetingSnapshot> =>
+      (await electron.ipcRenderer.invoke(CHANNEL.meetingCreateDraft, {
+        meetingId,
+        actionItemId,
+        kind,
+        companionId
+      })) as MeetingSnapshot,
+    updateDraft: async (patch: UpdateDraftPayload): Promise<MeetingSnapshot> =>
+      (await electron.ipcRenderer.invoke(CHANNEL.meetingUpdateDraft, patch)) as MeetingSnapshot,
+    // A meeting id and a format from a closed set. The save dialog belongs to
+    // the trusted process, so no destination is named here.
+    exportMeeting: async (
+      meetingId: string,
+      format: ExportFormat
+    ): Promise<MeetingExportResult> =>
+      (await electron.ipcRenderer.invoke(CHANNEL.meetingExport, {
+        meetingId,
+        format
+      })) as MeetingExportResult,
+    onState: (listener: (snapshot: MeetingSnapshot) => void): (() => void) => {
+      const handler = (_event: unknown, snapshot: MeetingSnapshot): void => listener(snapshot);
+      electron.ipcRenderer.on(MEETING_STATE, handler);
+      return () => {
+        electron.ipcRenderer.removeListener(MEETING_STATE, handler);
+      };
     }
   }
 };

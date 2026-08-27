@@ -74,6 +74,14 @@ See [`todo.md`](todo.md) for the working checklist.
   runs. No hidden agent swarm.
 - **Explicit context.** The user selects and inspects browser context before it
   is shared with any agent.
+- **No side effects on your behalf.** A meeting transcript becomes traceable,
+  reviewable work — decisions and action items that each cite the turns they
+  came from, and follow-up drafts you edit and keep. Nothing is sent,
+  scheduled, or filed for you, and approving a draft records a decision rather
+  than performing an action. Having a transcript read is a separate matter, and
+  the panel says so: it names where the text is about to go, whether that is a
+  hosted provider or a runtime on your own machine, and it tells you when a
+  meeting was long enough that only its first part was sent.
 - **Honest messaging.** Implemented work and planned work are distinguished
   everywhere, including in this README.
 
@@ -85,7 +93,9 @@ enabled, in an app-owned session partition. Navigation is restricted to HTTP(S)
 plus the single internal page `about:blank`. Browser permission requests are
 denied by default. Per-agent credentials are encrypted with Electron
 `safeStorage`; if OS encryption is unavailable, OpenStrawberry refuses to store
-the credential rather than falling back to plaintext.
+the credential rather than falling back to plaintext. Meeting transcripts follow
+the same rule and the same cipher: encrypted at rest, or not written down at
+all.
 
 Raw credentials, browser passwords, session tokens, and absolute local paths are
 kept out of the renderer, snapshots, orchestrator plans, logs, error messages,

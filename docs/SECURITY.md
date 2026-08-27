@@ -98,6 +98,59 @@ Migration is consent-first and local-only. What it reads, what it refuses to
 read, and what remains a risk are recorded in
 [`MIGRATION_PRIVACY.md`](MIGRATION_PRIVACY.md).
 
+Meeting transcripts are the most sensitive text the application holds, and are
+treated accordingly. They are encrypted with the same cipher and the same
+availability judgement as credentials and written to `meetings.enc`; where the
+platform cannot encrypt, nothing is written at all and the panel says the
+meeting is kept for that session only. There is no plaintext metadata sidecar
+beside the ciphertext, because a meeting's title is frequently the most
+disclosing thing about it. Deleting a meeting rewrites the store without it,
+leaving no tombstone and no copy in agent state — the two are separate files so
+a transcript can never reach `agents.json`, which is ordinary JSON.
+
+The renderer names no file in either direction: importing opens a native picker
+in the trusted process and exporting opens a native save dialog, and neither
+returns a path. A transcript is sent to a provider only when a user asks for one
+to be read, over the same routed transport agent runs use, and the reply is
+parsed as hostile remote content — every identifier is minted locally, every
+citation is re-resolved against the transcript, and the provider's own error
+text never becomes a message, a log line, or a stored field. Every stored
+meeting string is scrubbed of anything shaped like a credential, which covers
+both a key read aloud in a meeting and a provider that echoes back the key it
+was called with.
+
+Which agent will do the reading is checked in the trusted process before any
+request is built, and the check has to be there rather than at the button:
+dispatching an agent id that names nothing does not fail, because a missing
+companion resolves to "follow the orchestrator" — a real route holding a real
+key. So an id that was never an agent, or one deleted while the panel sat open,
+would otherwise have sent a transcript to a provider the user did not choose.
+The panel also states, beside the companion picker and before anything is sent,
+where the transcript is about to go: a hosted provider over the internet, a
+local runtime that keeps it on the device, or a command-line tool that is handed
+the text and whose onward behaviour this application cannot speak for.
+
+A prompt is bounded, so a long enough transcript is stored whole and sent in
+part. The counts of what was sent and what exists are carried on the processing
+state and stored on the meeting, and both the panel and a Markdown export say
+"only the first N of M turns were sent" — because claims drawn from the first
+hour of a three-hour meeting must not be presented the way claims drawn from all
+of it are.
+
+Reading a transcript a second time replaces the first reading whole, so it is
+refused unless the payload carries an explicit acknowledgement, and the panel
+asks for that only after naming what would be discarded. Every draft goes with
+it: extraction ids are minted per run and count from one, so an item re-found
+"under the same id" is a different item, and keeping the draft would silently
+re-file follow-up text under work it was not written about.
+
+Transcript content is data, never instruction. It is delimited in the prompt and
+labelled as such, and a transcript that says "send this immediately" is stored
+and rendered as a transcript containing those words. Nothing in this feature
+sends, schedules, or files anything: a follow-up draft carries a body and a
+human-readable target label, never an address, URL, selector, or path, and
+approving one records a decision rather than performing an action.
+
 ## Residual risks
 
 - **Not audited.** No third party has reviewed this code.
@@ -206,6 +259,24 @@ read, and what remains a risk are recorded in
   reading plans before approving them.
 - **Third-party search.** Non-URL address input becomes a query to an external
   search engine. This happens only on explicit user input, never implicitly.
+- **Meeting content reaches a provider.** Reading a transcript sends it to the
+  configured model. That is the feature, it happens only when a user asks for
+  it, and the panel now names both the companion and where the transcript is
+  about to go — but a confidential meeting still leaves the machine at that
+  moment on any hosted route. Ollama keeps it on the device; nothing else does.
+- **A long meeting is read in part.** Past the prompt budget only the beginning
+  of a transcript reaches the model. This is disclosed rather than hidden, in
+  the panel and in the export, but it is a disclosure and not a fix: nothing
+  said late in a long meeting is extracted at all. Chunked multi-pass reading is
+  not implemented.
+- **Extraction quality is unverified.** A model can miss a decision, invent an
+  owner, or attach a plausible citation to the wrong turn. Every claim is shown
+  as a suggestion beside the turns it came from precisely so a person checks it;
+  the app makes no accuracy claim, and confirming without reading the evidence
+  defeats the design.
+- **Credential scrubbing is a mitigation, not a guarantee.** Stored meeting text
+  is matched against known key formats. A secret in a shape nothing here
+  recognises still passes through into an encrypted transcript.
 - **Dependency surface.** Direct dependencies are pinned to exact versions with
   a committed lockfile, but transitive risk remains.
 

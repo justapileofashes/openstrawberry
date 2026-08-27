@@ -39,6 +39,16 @@ import type { Plan, PlanDraftPayload } from "./orchestration.js";
 import type { UpdateState } from "./updates.js";
 import type { DefaultBrowserState } from "./default-browser.js";
 import type { BubbleRect } from "./bubble.js";
+import type {
+  DraftKind,
+  ExportFormat,
+  MeetingExportResult,
+  MeetingImportResult,
+  MeetingSnapshot,
+  ReviewStatus,
+  UpdateActionItemPayload,
+  UpdateDraftPayload
+} from "./meetings.js";
 
 /** Channel names, shared so both sides of the boundary cannot drift apart. */
 export const IPC_CHANNELS = {
@@ -125,7 +135,20 @@ export const IPC_CHANNELS = {
   defaultBrowserState: "default-browser:state",
   defaultBrowserRequest: "default-browser:request",
   bubbleShow: "bubble:show",
-  bubbleHide: "bubble:hide"
+  bubbleHide: "bubble:hide",
+  meetingSnapshot: "meeting:snapshot",
+  meetingCreate: "meeting:create",
+  meetingImport: "meeting:import",
+  meetingSetActive: "meeting:set-active",
+  meetingDelete: "meeting:delete",
+  meetingStartProcessing: "meeting:start-processing",
+  meetingCancelProcessing: "meeting:cancel-processing",
+  meetingUpdateDecision: "meeting:update-decision",
+  meetingUpdateQuestion: "meeting:update-question",
+  meetingUpdateAction: "meeting:update-action",
+  meetingCreateDraft: "meeting:create-draft",
+  meetingUpdateDraft: "meeting:update-draft",
+  meetingExport: "meeting:export"
 } as const;
 
 /** Push channel the main process uses to broadcast browser state changes. */
@@ -157,6 +180,12 @@ export const PLAN_STATE_EVENT = "plan:state";
 
 /** Push channel for the update channel's own state. */
 export const UPDATE_STATE_EVENT = "update:state-changed";
+
+/**
+ * Push channel for meetings. Extraction advances on a provider's schedule, so
+ * the panel renders from pushed snapshots rather than polling.
+ */
+export const MEETING_STATE_EVENT = "meeting:state";
 
 /** Non-secret facts about the running application. */
 export interface ShellInfo {
@@ -574,6 +603,75 @@ export interface BubbleBridge {
   readonly hide: () => Promise<void>;
 }
 
+/**
+ * Meetings: importing a transcript, reviewing what was read out of it, and
+ * producing local drafts.
+ *
+ * Two absences define this interface. There is no method that names a file -
+ * `importFromFile` and `exportMeeting` both open a native dialog in the trusted
+ * process, so no path crosses in either direction. And there is no method that
+ * sends anything: a draft is written, edited, approved, and cancelled entirely
+ * inside the application. Adding a `send` here is the point at which a separate
+ * approval gate has to exist first.
+ */
+export interface MeetingBridge {
+  readonly getSnapshot: () => Promise<MeetingSnapshot>;
+  /** Creates a meeting from pasted text. */
+  readonly createFromText: (title: string, text: string) => Promise<MeetingImportResult>;
+  /** Opens a native picker. The renderer supplies no path and receives none. */
+  readonly importFromFile: () => Promise<MeetingImportResult>;
+  readonly setActive: (meetingId: string) => Promise<MeetingSnapshot>;
+  readonly deleteMeeting: (meetingId: string) => Promise<MeetingSnapshot>;
+
+  /**
+   * Starts a reading.
+   *
+   * `replaceExisting` is required rather than defaulted, so a caller asking to
+   * re-read a meeting has to state that it means to discard the previous
+   * reading and every draft written against it. The trusted process refuses a
+   * re-run without it; this parameter is where the chrome says the user was
+   * asked.
+   */
+  readonly startProcessing: (
+    meetingId: string,
+    companionId: string,
+    replaceExisting: boolean
+  ) => Promise<MeetingSnapshot>;
+  readonly cancelProcessing: (meetingId: string) => Promise<MeetingSnapshot>;
+
+  readonly updateDecision: (
+    meetingId: string,
+    decisionId: string,
+    status: ReviewStatus
+  ) => Promise<MeetingSnapshot>;
+  readonly updateQuestion: (
+    meetingId: string,
+    questionId: string,
+    status: ReviewStatus
+  ) => Promise<MeetingSnapshot>;
+  readonly updateActionItem: (
+    patch: Omit<UpdateActionItemPayload, never>
+  ) => Promise<MeetingSnapshot>;
+
+  readonly createDraft: (
+    meetingId: string,
+    actionItemId: string,
+    kind: DraftKind,
+    companionId: string
+  ) => Promise<MeetingSnapshot>;
+  readonly updateDraft: (
+    patch: Omit<UpdateDraftPayload, never>
+  ) => Promise<MeetingSnapshot>;
+
+  /** Takes a meeting id and a format. There is nowhere to put a destination. */
+  readonly exportMeeting: (
+    meetingId: string,
+    format: ExportFormat
+  ) => Promise<MeetingExportResult>;
+
+  readonly onState: (listener: (snapshot: MeetingSnapshot) => void) => () => void;
+}
+
 export interface OpenStrawberryBridge {
   readonly shell: {
     /** Available synchronously so first paint does not wait on IPC. */
@@ -593,4 +691,5 @@ export interface OpenStrawberryBridge {
   readonly updates: UpdateBridge;
   readonly defaultBrowser: DefaultBrowserBridge;
   readonly bubbles: BubbleBridge;
+  readonly meetings: MeetingBridge;
 }

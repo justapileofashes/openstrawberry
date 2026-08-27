@@ -21,6 +21,8 @@ import { AgentManager, type BrowserPort } from "./agent-manager.js";
 import { SecretStore, type CipherPort } from "./secret-store.js";
 import { redactErrorForRenderer } from "./ipc-security.js";
 import { parseResolveApprovalPayload, parseStartRunPayload } from "../shared/agents.js";
+import { MeetingManager } from "./meeting-manager.js";
+import { MeetingStore } from "./meeting-store.js";
 import type { BrowserSnapshot } from "../shared/browser.js";
 
 /**
@@ -486,5 +488,144 @@ describe("credential redaction", () => {
     // The key went with the only thing that could have used it.
     expect(secrets.readCredential("anthropic", created?.id ?? null)).toBeNull();
     expectNoSecrets(filesOnDisk(), "every file after deleting the agent");
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Meetings                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The same blunt property, applied to the subsystem that holds the most
+ * sensitive text in the application.
+ *
+ * A meeting brings two things worth keeping in: the credential the extraction
+ * call authenticates with, and the transcript itself. Both are searched for
+ * across every artefact the meeting runtime produces - the snapshot the panel
+ * renders, the import and export results, and every file on disk.
+ */
+describe("meeting redaction", () => {
+  const TRANSCRIPT_CANARY = "Dana is being let go in March. MEETING-CANARY-6b2e";
+
+  function meetingHarness(): { manager: MeetingManager; secrets: SecretStore } {
+    const secrets = new SecretStore({
+      credentialPath: join(directory, "agent-credentials.enc"),
+      profilePath: join(directory, "agent-profile.json"),
+      cipher: bufferCipher()
+    });
+
+    const store = new MeetingStore({
+      statePath: join(directory, "meetings.enc"),
+      cipher: bufferCipher()
+    });
+
+    const manager = new MeetingManager({
+      store,
+      dialog: { openFile: async () => null, saveFile: async () => null },
+      /*
+       * The port reads the credential exactly as the real one does, then echoes
+       * it back inside a reply. A provider that returned the key it was given -
+       * by accident, or because a transcript asked it to - must not be able to
+       * get it onto the screen or onto the disk.
+       */
+      dispatch: async () => ({
+        ok: true,
+        text: JSON.stringify({
+          decisions: [
+            { text: `key is ${secrets.readCredential("anthropic") ?? ""}`, evidence: [] }
+          ],
+          actionItems: [],
+          questions: []
+        })
+      }),
+      hasCompanion: () => true,
+      publish: (snapshot) => published.push(snapshot)
+    });
+
+    return { manager, secrets };
+  }
+
+  async function settled(): Promise<void> {
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  }
+
+  it("keeps the key out of everything an extraction produces", async () => {
+    const { manager, secrets } = meetingHarness();
+    secrets.setCredential("anthropic", SECRET);
+
+    const created = manager.createFromText({
+      title: "Weekly sync",
+      text: `Ada: ${TRANSCRIPT_CANARY}`
+    });
+
+    manager.startProcessing({
+      meetingId: created.meetingId ?? "",
+      companionId: "companion-1",
+      replaceExisting: false
+    });
+    await settled();
+
+    expectNoSecrets(manager.snapshot(), "meeting snapshot after extraction");
+    for (const snapshot of published) expectNoSecrets(snapshot, "pushed meeting snapshot");
+    expectNoSecrets(filesOnDisk(), "every file after extraction");
+  });
+
+  it("never writes a transcript in plaintext", () => {
+    const { manager } = meetingHarness();
+    manager.createFromText({ title: "Weekly sync", text: `Ada: ${TRANSCRIPT_CANARY}` });
+
+    // The transcript is real and reachable through the store...
+    expect(JSON.stringify(manager.snapshot())).toContain(TRANSCRIPT_CANARY);
+    // ...and nothing on disk carries it as text.
+    expect(filesOnDisk()).not.toContain(TRANSCRIPT_CANARY);
+    expect(filesOnDisk()).not.toContain("MEETING-CANARY");
+  });
+
+  it("keeps a transcript out of the agent subsystem's own state", () => {
+    // The two stores are separate files for exactly this reason: agent run
+    // history is ordinary JSON, and a transcript must never end up in it.
+    const { manager } = meetingHarness();
+    const agents = build();
+    agents.manager.restore();
+    agents.manager.destroy();
+
+    manager.createFromText({ title: "Weekly sync", text: `Ada: ${TRANSCRIPT_CANARY}` });
+
+    expect(readFileSync(join(directory, "agents.json"), "utf8")).not.toContain(
+      TRANSCRIPT_CANARY
+    );
+  });
+
+  it("leaves no trace of a transcript once the meeting is deleted", () => {
+    const { manager } = meetingHarness();
+    const created = manager.createFromText({
+      title: "Weekly sync",
+      text: `Ada: ${TRANSCRIPT_CANARY}`
+    });
+
+    manager.deleteMeeting({ meetingId: created.meetingId ?? "" });
+
+    expect(filesOnDisk()).not.toContain(TRANSCRIPT_CANARY);
+    expect(manager.snapshot().meetings).toEqual([]);
+  });
+
+  it("returns no filesystem path from an import or an export", async () => {
+    const { manager } = meetingHarness();
+    const created = manager.createFromText({ title: "Weekly sync", text: "Ada: Hello." });
+
+    // The dialogs are stubbed to cancel, which is the path that most easily
+    // leaks a location by reporting what it was about to touch.
+    const imported = await manager.importFromFile();
+    const exported = await manager.exportMeeting({
+      meetingId: created.meetingId ?? "",
+      format: "markdown"
+    });
+
+    for (const result of [created, imported, exported]) {
+      expect(JSON.stringify(result)).not.toContain(directory);
+      expect(JSON.stringify(result)).not.toContain("meetings.enc");
+    }
   });
 });

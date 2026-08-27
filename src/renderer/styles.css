@@ -4328,6 +4328,468 @@ input[type="range"]:disabled {
   margin-top: var(--s-5);
 }
 
+/* ========================================================================== */
+/* Meetings                                                                    */
+/* ========================================================================== */
+
+/*
+ * Wider than the other panels, and deliberately so. A meeting is reviewed by
+ * reading a claim against the turns it came from, and at 420px the quoted
+ * evidence wraps to four words a line - which is exactly the material a person
+ * is meant to be weighing.
+ */
+.mt-panel {
+  width: min(560px, 100%);
+}
+
+.mt-notice,
+.mt-warnings {
+  margin: 0 0 var(--s-4);
+  padding: var(--s-3);
+  border: 1px solid rgba(214, 205, 182, 0.22);
+  border-radius: var(--r-sm);
+  background: rgba(214, 205, 182, 0.06);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+
+.mt-warnings {
+  padding-inline-start: calc(var(--s-3) + 1em);
+}
+
+/*
+ * A request that did not come back. Warmer than a notice and quieter than an
+ * alarm: nothing was lost, and the only useful next act is to try again.
+ */
+.mt-error {
+  margin: 0 0 var(--s-4);
+  padding: var(--s-3);
+  border: 1px solid rgba(217, 154, 143, 0.32);
+  border-radius: var(--r-sm);
+  background: rgba(217, 154, 143, 0.08);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #d99a8f;
+}
+
+.mt-warnings li + li {
+  margin-top: var(--s-2);
+}
+
+.mt-toolbar {
+  display: flex;
+  gap: var(--s-4);
+  margin-bottom: var(--s-4);
+}
+
+/* -------------------------------------------------------------------------- */
+/* The list                                                                    */
+/* -------------------------------------------------------------------------- */
+
+.mt-list {
+  margin: 0 0 var(--s-5);
+  padding: 0;
+  list-style: none;
+}
+
+.mt-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  border-bottom: 1px solid rgba(222, 232, 246, 0.05);
+}
+
+.mt-row:last-child {
+  border-bottom: 0;
+}
+
+.mt-row-open {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  padding: var(--s-3) 0;
+  border: 0;
+  background: transparent;
+  text-align: start;
+  cursor: pointer;
+}
+
+.mt-row-title {
+  font-size: 13px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mt-row.is-active .mt-row-title {
+  color: var(--ink-strong);
+}
+
+.mt-row-meta {
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Import                                                                      */
+/* -------------------------------------------------------------------------- */
+
+.mt-import {
+  display: grid;
+  gap: var(--s-4);
+  margin-top: var(--s-4);
+}
+
+.mt-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.mt-field input,
+.mt-field select,
+.mt-field textarea,
+.mt-card-title,
+.mt-draft-body {
+  width: 100%;
+  padding: var(--s-2);
+  border: 1px solid rgba(222, 232, 246, 0.1);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.mt-field textarea,
+.mt-draft-body {
+  resize: vertical;
+  font-family: var(--font-ui);
+}
+
+.mt-field input:focus-visible,
+.mt-field select:focus-visible,
+.mt-field textarea:focus-visible,
+.mt-card-title:focus-visible,
+.mt-draft-body:focus-visible {
+  outline: 2px solid var(--accent-warm);
+  outline-offset: 1px;
+}
+
+/* -------------------------------------------------------------------------- */
+/* The open meeting                                                            */
+/* -------------------------------------------------------------------------- */
+
+.mt-detail-head h3 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--ink-strong);
+}
+
+.mt-detail-meta {
+  margin: 2px 0 var(--s-4);
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+
+.mt-run {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--s-4);
+  margin-bottom: var(--s-3);
+}
+
+.mt-run .mt-field {
+  flex: 1 1 160px;
+}
+
+/*
+ * Where the transcript goes. It sits directly under the companion picker
+ * because that control is what decides it, and a disclosure a scroll away from
+ * the choice it describes is a disclosure nobody reads before choosing.
+ */
+.mt-route {
+  margin: 0 0 var(--s-3);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ink-faint);
+}
+
+/*
+ * The re-reading confirmation. Given the alarm colour the error state has,
+ * because unlike a failed request this one destroys reviewed work, and given
+ * its own block rather than a dialog so the meeting stays visible behind the
+ * question being asked about it.
+ */
+.mt-confirm {
+  margin: 0 0 var(--s-4);
+  padding: var(--s-3);
+  border: 1px solid rgba(217, 154, 143, 0.32);
+  border-radius: var(--r-sm);
+  background: rgba(217, 154, 143, 0.08);
+}
+
+.mt-confirm p {
+  margin: 0 0 var(--s-3);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+
+.mt-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-4);
+}
+
+.mt-progress {
+  margin: var(--s-3) 0;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.mt-progress.is-failed {
+  color: #d99a8f;
+}
+
+.mt-progress.is-succeeded {
+  color: #6fc0b4;
+}
+
+.mt-heading {
+  margin: var(--s-5) 0 var(--s-3);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Claims                                                                      */
+/* -------------------------------------------------------------------------- */
+
+.mt-claims {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--s-3);
+}
+
+/*
+ * The left rule carries the review state. Unreviewed is the quiet default,
+ * confirmed reads as settled, and dismissed fades the whole card rather than
+ * removing it - a person who dismissed something by mistake has to be able to
+ * find it again.
+ */
+.mt-card {
+  display: grid;
+  gap: var(--s-2);
+  padding: var(--s-3) 0 var(--s-3) var(--s-3);
+  border-inline-start: 2px solid rgba(222, 232, 246, 0.12);
+}
+
+.mt-card.is-confirmed {
+  border-inline-start-color: #6fc0b4;
+}
+
+.mt-card.is-completed {
+  border-inline-start-color: #6fc0b4;
+}
+
+.mt-card.is-dismissed {
+  border-inline-start-color: var(--ink-quiet);
+  opacity: 0.5;
+}
+
+.mt-claim-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.mt-card-title {
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.mt-card-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+}
+
+.mt-card-fields .mt-field {
+  flex: 1 1 140px;
+}
+
+.mt-review {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+}
+
+/*
+ * The word that carries the product's central claim: what a model proposed is
+ * not what the app knows. It sits beside the controls rather than above them,
+ * so the state and the way to change it are read together.
+ */
+.mt-status {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Evidence                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/*
+ * Quoted transcript. Indented and set apart so it never reads as the app's own
+ * prose: everything in here is something a person said, carried verbatim.
+ */
+.mt-evidence {
+  margin: 0;
+  padding: 0 0 0 var(--s-3);
+  border-inline-start: 1px solid rgba(222, 232, 246, 0.08);
+  list-style: none;
+  display: grid;
+  gap: var(--s-2);
+}
+
+.mt-evidence-line {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+
+.mt-evidence-who {
+  color: var(--ink);
+}
+
+.mt-evidence-time,
+.mt-segment-time {
+  margin-inline: 6px;
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  color: var(--ink-faint);
+}
+
+.mt-evidence-text::before {
+  content: " ";
+}
+
+/* -------------------------------------------------------------------------- */
+/* Drafts                                                                      */
+/* -------------------------------------------------------------------------- */
+
+.mt-draft-new {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s-3);
+}
+
+.mt-draft-new .mt-field {
+  flex: 0 1 180px;
+}
+
+.mt-draft {
+  display: grid;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+  padding: var(--s-3);
+  border: 1px solid rgba(222, 232, 246, 0.08);
+  border-radius: var(--r-sm);
+  background: rgba(222, 232, 246, 0.02);
+}
+
+.mt-draft.is-cancelled {
+  opacity: 0.5;
+}
+
+.mt-draft-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.mt-draft-kind {
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.mt-draft-target {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+/*
+ * Pushed to the end of the row and always present. It is the answer to the only
+ * question about a draft that has consequences - has this left the app - and it
+ * must never be the thing that gets truncated away.
+ */
+.mt-draft-status {
+  margin-inline-start: auto;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.mt-draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Transcript                                                                  */
+/* -------------------------------------------------------------------------- */
+
+.mt-transcript-toggle {
+  margin-top: var(--s-5);
+}
+
+.mt-transcript {
+  margin: var(--s-3) 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--s-3);
+}
+
+.mt-segment {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink-muted);
+}
+
+.mt-segment-who {
+  color: var(--ink);
+}
+
+.mt-segment-text::before {
+  content: " ";
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mt-panel {
+    animation: none;
+  }
+}
+
 /* =========================================================
    Launcher — the new tab as a place to start work
 

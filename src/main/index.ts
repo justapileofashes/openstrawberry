@@ -17,6 +17,7 @@ import {
   BROWSER_STATE_EVENT,
   DOWNLOAD_STATE_EVENT,
   IPC_CHANNELS,
+  MEETING_STATE_EVENT,
   PLAN_STATE_EVENT,
   UPDATE_STATE_EVENT,
   TRACKING_STATE_EVENT,
@@ -24,6 +25,20 @@ import {
   type ShellInfo,
   type WindowState
 } from "../shared/bridge.js";
+import {
+  parseCreateDraftPayload,
+  parseCreateMeetingPayload,
+  parseExportMeetingPayload,
+  parseMeetingIdPayload,
+  parseReviewDecisionPayload,
+  parseReviewQuestionPayload,
+  parseStartProcessingPayload,
+  parseUpdateActionItemPayload,
+  parseUpdateDraftPayload,
+  type MeetingSnapshot
+} from "../shared/meetings.js";
+import { MeetingManager, type MeetingDialogPort } from "./meeting-manager.js";
+import { MeetingStore } from "./meeting-store.js";
 import { parseDownloadIdPayload, type DownloadSnapshot } from "../shared/downloads.js";
 import {
   parseTrackingEnabledPayload,
@@ -169,6 +184,7 @@ let updateManager: UpdateManager | null = null;
 /** Null in any build the gate refuses, which is the refusal, not a symptom. */
 let updateTransport: UpdateTransport | null = null;
 let migrationManager: MigrationManager | null = null;
+let meetingManager: MeetingManager | null = null;
 /**
  * Holds the one window that is drawn above the pages, for the hover text that
  * has nowhere in the chrome to go. Opens its renderer on first hover.
@@ -285,6 +301,49 @@ function requireAgentManager(): AgentManager {
 function requireMigrationManager(): MigrationManager {
   if (migrationManager === null) throw new Error("Migration is unavailable.");
   return migrationManager;
+}
+
+/** Returns the live meeting runtime, or throws so the router can redact. */
+function requireMeetingManager(): MeetingManager {
+  if (meetingManager === null) throw new Error("Meetings are unavailable.");
+  return meetingManager;
+}
+
+/**
+ * The native dialogs meetings need.
+ *
+ * Both directions go through a window the operating system owns, so the
+ * renderer names no path going in and learns none coming out. `dontAddToRecent`
+ * matters on both: a meeting transcript should not be left in the system's
+ * recent-documents list because it was imported once, and neither should the
+ * export of one.
+ */
+function meetingDialogFor(window: BrowserWindow): MeetingDialogPort {
+  return {
+    openFile: async (request) => {
+      const chosen = await dialog.showOpenDialog(window, {
+        title: request.title,
+        buttonLabel: request.buttonLabel,
+        properties: ["openFile", "dontAddToRecent"],
+        filters: [{ name: request.filterName, extensions: [...request.extensions] }]
+      });
+
+      if (chosen.canceled) return null;
+      return chosen.filePaths[0] ?? null;
+    },
+    saveFile: async (request) => {
+      const chosen = await dialog.showSaveDialog(window, {
+        title: request.title,
+        buttonLabel: request.buttonLabel,
+        defaultPath: request.defaultName,
+        properties: ["dontAddToRecent"],
+        filters: [{ name: request.filterName, extensions: [...request.extensions] }]
+      });
+
+      if (chosen.canceled) return null;
+      return chosen.filePath.length === 0 ? null : chosen.filePath;
+    }
+  };
 }
 
 /**
@@ -652,6 +711,37 @@ function createWindow(): void {
     dialog: migrationDialogFor(window)
   });
 
+  /*
+   * Meetings share the credential store's cipher, so one judgement about when
+   * this platform's encryption is worth trusting governs provider keys, staged
+   * passwords, and transcripts alike. Where that judgement says no, the store
+   * refuses to write and the panel says the transcript is not being kept.
+   *
+   * Extraction reaches a provider through the agent runtime's own dispatch, for
+   * the same reason a plan step does: two transports would be two places for the
+   * credential rule to be got right, and this manager never sees a credential.
+   */
+  meetingManager = new MeetingManager({
+    store: new MeetingStore({
+      statePath: join(app.getPath("userData"), "meetings.enc"),
+      cipher
+    }),
+    dialog: meetingDialogFor(window),
+    // No browser grant. A meeting is read from text the user handed over, and
+    // has no reason to reach a tab.
+    dispatch: (request) => agents.dispatch(request.companionId, request.prompt, request.signal),
+    /*
+     * Asked before every provider call, because dispatch cannot refuse an id
+     * that names nothing: a missing agent resolves there to "follow the
+     * orchestrator", which is a real route holding a real key. Read from the
+     * live snapshot on each call rather than captured, so an agent deleted
+     * while the meetings panel is open stops being usable immediately.
+     */
+    hasCompanion: (companionId) =>
+      agents.snapshot().companions.some((companion) => companion.id === companionId),
+    publish: (snapshot: MeetingSnapshot) => sendToRenderer(MEETING_STATE_EVENT, snapshot)
+  });
+
   window.once("ready-to-show", () => window.show());
 
   /*
@@ -692,6 +782,13 @@ function createWindow(): void {
     const migration = migrationManager;
     migrationManager = null;
     migration?.destroy();
+
+    // Meetings go with it, and for the same reason: a run still in flight holds
+    // transcript text, and a window closing mid-extraction must settle that
+    // rather than let it come back and write into a store nothing is reading.
+    const meetings = meetingManager;
+    meetingManager = null;
+    meetings?.destroy();
 
     // The agent runtime is torn down next: it holds tab handles through its
     // port, and persisting its state must happen while those are still valid.
@@ -1066,6 +1163,77 @@ function registerIpcHandlers(): void {
   registerTrustedQuery(IPC_CHANNELS.bubbleHide, () => {
     bubbleLayer?.hide();
   });
+
+  /*
+   * Meetings. Every channel is registered through the same trusted router as
+   * everything else, so each one is sender-verified, payload-validated, and
+   * error-redacted with no per-channel opt-out.
+   *
+   * Two of them take no payload at all: the snapshot, and the import that opens
+   * a native picker. That the import cannot be given a path is the whole reason
+   * it is shaped this way.
+   */
+  registerTrustedQuery(IPC_CHANNELS.meetingSnapshot, () =>
+    requireMeetingManager().snapshot()
+  );
+
+  registerTrustedHandler(IPC_CHANNELS.meetingCreate, parseCreateMeetingPayload, (payload) =>
+    requireMeetingManager().createFromText(payload)
+  );
+
+  registerTrustedQuery(IPC_CHANNELS.meetingImport, () =>
+    requireMeetingManager().importFromFile()
+  );
+
+  registerTrustedHandler(IPC_CHANNELS.meetingSetActive, parseMeetingIdPayload, (payload) =>
+    requireMeetingManager().setActive(payload)
+  );
+
+  registerTrustedHandler(IPC_CHANNELS.meetingDelete, parseMeetingIdPayload, (payload) =>
+    requireMeetingManager().deleteMeeting(payload)
+  );
+
+  registerTrustedHandler(
+    IPC_CHANNELS.meetingStartProcessing,
+    parseStartProcessingPayload,
+    (payload) => requireMeetingManager().startProcessing(payload)
+  );
+
+  registerTrustedHandler(
+    IPC_CHANNELS.meetingCancelProcessing,
+    parseMeetingIdPayload,
+    (payload) => requireMeetingManager().cancelProcessing(payload)
+  );
+
+  registerTrustedHandler(
+    IPC_CHANNELS.meetingUpdateDecision,
+    parseReviewDecisionPayload,
+    (payload) => requireMeetingManager().updateDecision(payload)
+  );
+
+  registerTrustedHandler(
+    IPC_CHANNELS.meetingUpdateQuestion,
+    parseReviewQuestionPayload,
+    (payload) => requireMeetingManager().updateQuestion(payload)
+  );
+
+  registerTrustedHandler(
+    IPC_CHANNELS.meetingUpdateAction,
+    parseUpdateActionItemPayload,
+    (payload) => requireMeetingManager().updateActionItem(payload)
+  );
+
+  registerTrustedHandler(IPC_CHANNELS.meetingCreateDraft, parseCreateDraftPayload, (payload) =>
+    requireMeetingManager().createDraft(payload)
+  );
+
+  registerTrustedHandler(IPC_CHANNELS.meetingUpdateDraft, parseUpdateDraftPayload, (payload) =>
+    requireMeetingManager().updateDraft(payload)
+  );
+
+  registerTrustedHandler(IPC_CHANNELS.meetingExport, parseExportMeetingPayload, (payload) =>
+    requireMeetingManager().exportMeeting(payload)
+  );
 
   registerTrustedQuery(IPC_CHANNELS.agentSnapshot, () => requireAgentManager().snapshot());
 

@@ -39,6 +39,13 @@ import { WorkspacesPanel } from "./WorkspacesPanel.js";
 import { GroupsPanel } from "./GroupsPanel.js";
 import { BookmarksPanel } from "./BookmarksPanel.js";
 import { PlansPanel } from "./PlansPanel.js";
+import { MeetingsPanel } from "./MeetingsPanel.js";
+import { MEETING_REQUEST_FAILED } from "./meeting-chrome.js";
+import {
+  emptyMeetingSnapshot,
+  type MeetingSnapshot,
+  type MeetingWarning
+} from "../shared/meetings.js";
 import { UpdatesPanel } from "./UpdatesPanel.js";
 import type { UpdateState } from "../shared/updates.js";
 import type { Plan } from "../shared/orchestration.js";
@@ -353,6 +360,41 @@ export function App(): React.JSX.Element {
     blockers: []
   });
   const [plans, setPlans] = useState<readonly Plan[]>([]);
+  const [meetingsOpen, setMeetingsOpen] = useState(false);
+  const [meetings, setMeetings] = useState<MeetingSnapshot>(emptyMeetingSnapshot);
+  /*
+   * Warnings from the most recent import only. They describe one act the user
+   * just performed, so they are cleared by the next one rather than accumulating
+   * into a list nobody reads.
+   */
+  const [meetingWarnings, setMeetingWarnings] = useState<readonly MeetingWarning[]>([]);
+  /*
+   * A meeting request that did not come back at all.
+   *
+   * Separate from the warnings, which describe a file the user handed over, and
+   * separate from the processing state, which describes a provider run. This is
+   * the channel itself failing - the trusted process gone, the payload refused
+   * at the boundary - and without it those calls fail into nothing: the panel
+   * keeps rendering the snapshot from before, so the click reads as ignored.
+   */
+  const [meetingError, setMeetingError] = useState<string | null>(null);
+
+  /**
+   * Runs one meeting request and keeps that error state honest.
+   *
+   * A success clears it, so a failure does not outlive the thing it described.
+   * A failure sets wording this application holds; the rejection's own message
+   * is dropped, because a redacted main-process error is still a string shaped
+   * by whatever threw and has no business being read as advice.
+   */
+  const meetingRequest = <T,>(work: Promise<T>, apply: (value: T) => void): void => {
+    void work
+      .then((value) => {
+        setMeetingError(null);
+        apply(value);
+      })
+      .catch(() => setMeetingError(MEETING_REQUEST_FAILED));
+  };
   const [bookmarkQuery, setBookmarkQuery] = useState("");
   const [bookmarks, setBookmarks] = useState<BookmarkPage>(emptyBookmarkPage);
   const [workspaces, setWorkspaces] = useState<WorkspaceSnapshot>(emptyWorkspaceSnapshot);
@@ -536,6 +578,19 @@ export function App(): React.JSX.Element {
     return unsubscribe;
   }, []);
 
+  /*
+   * Meetings advance on a provider's schedule, so the panel renders from pushed
+   * snapshots rather than polling. Subscribed unconditionally rather than when
+   * the panel opens: extraction started before it was closed should still be
+   * reflected when it comes back.
+   */
+  useEffect(() => {
+    const meetingBridge = window.openstrawberry.meetings;
+    const unsubscribe = meetingBridge.onState(setMeetings);
+    void meetingBridge.getSnapshot().then(setMeetings).catch(() => undefined);
+    return unsubscribe;
+  }, []);
+
   useEffect(() => {
     const trackingBridge = window.openstrawberry.tracking;
     const unsubscribe = trackingBridge.onState(setTracking);
@@ -701,6 +756,18 @@ export function App(): React.JSX.Element {
           return;
         case "tools.plans":
           setPlansOpen((open) => !open);
+          return;
+        case "tools.meetings":
+          setMeetingsOpen((open) => !open);
+          return;
+        case "meeting.import":
+          setMeetingsOpen(true);
+          // The panel is opened first either way, so a failure here has
+          // somewhere to be reported rather than dropping the command silently.
+          meetingRequest(window.openstrawberry.meetings.importFromFile(), (result) => {
+            setMeetings(result.snapshot);
+            setMeetingWarnings(result.warnings);
+          });
           return;
         case "tools.updates":
           setUpdatesOpen((open) => !open);
@@ -1337,6 +1404,112 @@ export function App(): React.JSX.Element {
                 void window.openstrawberry.plans.cancel(planId).then(setPlans);
               }}
               onClose={() => setPlansOpen(false)}
+            />
+          )}
+
+          {meetingsOpen && (
+            <MeetingsPanel
+              snapshot={meetings}
+              companions={agents.companions}
+              activeCompanionId={agents.activeCompanionId}
+              config={agents.config}
+              warnings={meetingWarnings}
+              error={meetingError}
+              actions={{
+                onCreateFromText: (title, text) => {
+                  meetingRequest(
+                    window.openstrawberry.meetings.createFromText(title, text),
+                    (result) => {
+                      setMeetings(result.snapshot);
+                      setMeetingWarnings(result.warnings);
+                    }
+                  );
+                },
+                onImportFile: () => {
+                  meetingRequest(
+                    window.openstrawberry.meetings.importFromFile(),
+                    (result) => {
+                      setMeetings(result.snapshot);
+                      setMeetingWarnings(result.warnings);
+                    }
+                  );
+                },
+                onSelect: (meetingId) => {
+                  meetingRequest(
+                    window.openstrawberry.meetings.setActive(meetingId),
+                    setMeetings
+                  );
+                },
+                onDelete: (meetingId) => {
+                  meetingRequest(
+                    window.openstrawberry.meetings.deleteMeeting(meetingId),
+                    setMeetings
+                  );
+                },
+                // `replaceExisting` is the panel's report that the user was
+                // asked, so it is passed straight through rather than being
+                // re-derived from anything here.
+                onProcess: (meetingId, companionId, replaceExisting) => {
+                  meetingRequest(
+                    window.openstrawberry.meetings.startProcessing(
+                      meetingId,
+                      companionId,
+                      replaceExisting
+                    ),
+                    setMeetings
+                  );
+                },
+                onCancelProcessing: (meetingId) => {
+                  meetingRequest(
+                    window.openstrawberry.meetings.cancelProcessing(meetingId),
+                    setMeetings
+                  );
+                },
+                onReviewDecision: (meetingId, decisionId, status) => {
+                  meetingRequest(
+                    window.openstrawberry.meetings.updateDecision(meetingId, decisionId, status),
+                    setMeetings
+                  );
+                },
+                onReviewQuestion: (meetingId, questionId, status) => {
+                  meetingRequest(
+                    window.openstrawberry.meetings.updateQuestion(meetingId, questionId, status),
+                    setMeetings
+                  );
+                },
+                onUpdateAction: (patch) => {
+                  meetingRequest(
+                    window.openstrawberry.meetings.updateActionItem(patch),
+                    setMeetings
+                  );
+                },
+                onCreateDraft: (meetingId, actionItemId, kind, companionId) => {
+                  meetingRequest(
+                    window.openstrawberry.meetings.createDraft(
+                      meetingId,
+                      actionItemId,
+                      kind,
+                      companionId
+                    ),
+                    setMeetings
+                  );
+                },
+                onUpdateDraft: (patch) => {
+                  meetingRequest(
+                    window.openstrawberry.meetings.updateDraft(patch),
+                    setMeetings
+                  );
+                },
+                // The save dialog belongs to the trusted process, so nothing
+                // comes back here but whether a file was written.
+                onExport: (meetingId, format) => {
+                  meetingRequest(
+                    window.openstrawberry.meetings.exportMeeting(meetingId, format),
+                    () => undefined
+                  );
+                },
+                onClose: () => setMeetingsOpen(false)
+              }}
             />
           )}
 

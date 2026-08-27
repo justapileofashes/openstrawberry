@@ -143,6 +143,18 @@ export const COMMANDS: readonly Command[] = [
     keywords: ["orchestration", "review", "approve", "steps"]
   },
   {
+    id: "tools.meetings",
+    title: "Meetings",
+    group: "Tools",
+    keywords: ["transcript", "notes", "decisions", "actions", "minutes"]
+  },
+  {
+    id: "meeting.import",
+    title: "Import a meeting transcript",
+    group: "Tools",
+    keywords: ["transcript", "meeting", "import", "srt", "vtt", "subtitle"]
+  },
+  {
     id: "tools.agents",
     title: "Agents",
     group: "Tools",
