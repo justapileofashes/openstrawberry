@@ -26,6 +26,9 @@ import {
   resolvedProvider,
   type AgentCompanion,
   type AgentConfigStatus,
+  type AgentRunState,
+  type AgentRunStatus,
+  type AgentSnapshot,
   type ModelTuning,
   type ProviderId,
   type ProviderStatus
@@ -541,6 +544,19 @@ export function agentReadiness(
 }
 
 /**
+ * Readiness as a word, because it is a word before it is a colour.
+ *
+ * Lives here rather than in a component so both surfaces that show a roster —
+ * the settings layer and the launcher's agent picker — read from one table
+ * instead of two that can drift apart.
+ */
+export const READINESS_LABEL: Record<AgentReadiness, string> = {
+  ready: "Ready",
+  "needs-key": "Needs a key",
+  "no-encryption": "Cannot store a key"
+};
+
+/**
  * "Anthropic · claude-opus-5", plus whatever else the route actually depends on.
  *
  * The endpoint is included when there is one, because with a compatible service
@@ -851,4 +867,106 @@ export function canCreateAgent(companions: readonly AgentCompanion[]): boolean {
  */
 export function canDeleteAgent(companions: readonly AgentCompanion[]): boolean {
   return companions.length > 1;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Launcher                                                                   */
+/* ------------------------------------------------------------------------- */
+
+/**
+ * The three questions the settings layer answers, kept apart because they are
+ * genuinely different decisions: which machine plans the work, who does it, and
+ * what authenticates them. They were three stacked sections on the tab itself
+ * before, which made the tab a settings page that happened to have a composer.
+ */
+export const SETTINGS_SECTIONS = ["orchestrator", "agents", "providers"] as const;
+export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
+
+export function settingsSectionLabel(section: SettingsSection): string {
+  switch (section) {
+    case "orchestrator":
+      return "Orchestrator";
+    case "agents":
+      return "Agents";
+    case "providers":
+      return "Providers";
+  }
+}
+
+/** How many finished runs the launcher offers to go back into. */
+export const RECENT_RUN_LIMIT = 3;
+
+/**
+ * The launcher's recent band, newest first.
+ *
+ * Sorted rather than reversed. The snapshot happens to arrive oldest-first, but
+ * that is `boundRuns` retaining a tail rather than a guarantee anything states,
+ * and a band that silently reorders itself when that changes is worse than one
+ * that says what it means.
+ */
+export function recentRuns(
+  snapshot: AgentSnapshot,
+  limit: number = RECENT_RUN_LIMIT
+): readonly AgentRunState[] {
+  if (limit <= 0) return [];
+  return [...snapshot.runs].sort((a, b) => b.startedAt - a.startedAt).slice(0, limit);
+}
+
+/**
+ * A modifier for the recent card's status line.
+ *
+ * Tone never carries the outcome on its own — `statusLabel` puts the same fact
+ * in words directly above it — so this only decides which of them is loud.
+ */
+export function runTone(
+  status: AgentRunStatus
+): "attention" | "bad" | "neutral" | "quiet" {
+  switch (status) {
+    case "awaiting-approval":
+    case "planning":
+    case "acting":
+      return "attention";
+    case "failed":
+      return "bad";
+    case "done":
+      return "neutral";
+    case "paused":
+    case "cancelled":
+    case "idle":
+      return "quiet";
+  }
+}
+
+/**
+ * Coarse elapsed time: "12 min ago", "2 hours ago", "yesterday".
+ *
+ * Deliberately imprecise past the hour. The band exists to help someone
+ * recognise a run they remember starting, and a timestamp to the minute invites
+ * reading it as a duration, which it is not.
+ */
+export function formatRelativeTime(at: number, now: number): string {
+  const elapsed = now - at;
+  if (!Number.isFinite(elapsed) || elapsed < 0) return "just now";
+
+  const minutes = Math.floor(elapsed / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours === 1 ? "1 hour ago" : `${hours} hours ago`;
+
+  const days = Math.floor(hours / 24);
+  if (days === 1) return "yesterday";
+  return `${days} days ago`;
+}
+
+/** "7 steps · 12 min ago", the quiet line under a recent run. */
+export function runMeta(run: AgentRunState, now: number): string {
+  const steps = run.steps.length === 1 ? "1 step" : `${run.steps.length} steps`;
+  return `${steps} · ${formatRelativeTime(run.startedAt, now)}`;
+}
+
+/** How many skills the agent the composer is talking to carries. */
+export function skillCount(companion: AgentCompanion | null): number {
+  return companion === null ? 0 : companion.skillPaths.length;
 }

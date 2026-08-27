@@ -120,7 +120,11 @@ export function AgentPanel({
         more and slide the page out from under the user.
       */}
       {commandCenterOpen && (
-        <CommandCenter snapshot={snapshot} onClose={() => setCommandCenterOpen(false)} />
+        <CommandCenter
+          snapshot={snapshot}
+          browser={browser}
+          onClose={() => setCommandCenterOpen(false)}
+        />
       )}
 
       <div className="set-body agent-log" ref={logRef}>

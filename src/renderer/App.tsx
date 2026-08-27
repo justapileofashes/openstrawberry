@@ -1276,7 +1276,7 @@ export function App(): React.JSX.Element {
                       if (tabId.length > 0) void bridge.moveTab(tabId, paneId);
                     }}
                   >
-                    <CommandCenter snapshot={agents} variant="page" />
+                    <CommandCenter snapshot={agents} browser={snapshot} variant="page" />
                   </div>
                 )}
               </div>

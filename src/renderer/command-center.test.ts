@@ -6,8 +6,11 @@ import {
   MAX_AGENTS,
   MAX_AGENT_NAME_LENGTH,
   MAX_MODEL_LENGTH,
+  RUN_STATUSES,
   type AgentCompanion,
   type AgentConfigStatus,
+  type AgentRunState,
+  type AgentSnapshot,
   type ProviderId
 } from "../shared/agents.js";
 import {
@@ -51,6 +54,14 @@ import {
   tuningChanged,
   tuningDraftFor,
   tuningDraftFrom,
+  formatRelativeTime,
+  recentRuns,
+  runMeta,
+  runTone,
+  settingsSectionLabel,
+  skillCount,
+  RECENT_RUN_LIMIT,
+  SETTINGS_SECTIONS,
   type AgentDraft,
   type OrchestratorDraft
 } from "./command-center.js";
@@ -1165,3 +1176,154 @@ describe("testSummary on a CLI route", () => {
   });
 });
 
+
+describe("launcher", () => {
+  function run(over: Partial<AgentRunState> = {}): AgentRunState {
+    return {
+      id: "r1",
+      companionId: "c1",
+      task: "Read the release notes",
+      status: "done",
+      steps: [],
+      pendingApproval: null,
+      startedAt: 1_000,
+      endedAt: null,
+      ...over
+    };
+  }
+
+  function snapshotWith(runs: readonly AgentRunState[]): AgentSnapshot {
+    return {
+      companions: [],
+      activeCompanionId: null,
+      runs,
+      activeRunId: null,
+      config: emptyConfigStatus()
+    };
+  }
+
+  describe("settingsSectionLabel", () => {
+    it("names every section", () => {
+      for (const section of SETTINGS_SECTIONS) {
+        expect(settingsSectionLabel(section).length).toBeGreaterThan(0);
+      }
+    });
+  });
+
+  describe("recentRuns", () => {
+    it("returns the newest first, whatever order the snapshot arrived in", () => {
+      const older = run({ id: "old", startedAt: 100 });
+      const newer = run({ id: "new", startedAt: 900 });
+
+      expect(recentRuns(snapshotWith([older, newer])).map((entry) => entry.id)).toEqual([
+        "new",
+        "old"
+      ]);
+      expect(recentRuns(snapshotWith([newer, older])).map((entry) => entry.id)).toEqual([
+        "new",
+        "old"
+      ]);
+    });
+
+    it("caps at the limit", () => {
+      const runs = [1, 2, 3, 4, 5].map((n) => run({ id: `r${n}`, startedAt: n * 100 }));
+      expect(recentRuns(snapshotWith(runs)).length).toBe(RECENT_RUN_LIMIT);
+      expect(recentRuns(snapshotWith(runs), 2).map((entry) => entry.id)).toEqual(["r5", "r4"]);
+    });
+
+    it("does not mutate the snapshot's own order", () => {
+      const runs = [run({ id: "a", startedAt: 100 }), run({ id: "b", startedAt: 900 })];
+      recentRuns(snapshotWith(runs));
+      expect(runs.map((entry) => entry.id)).toEqual(["a", "b"]);
+    });
+
+    it("returns nothing for a non-positive limit", () => {
+      expect(recentRuns(snapshotWith([run()]), 0)).toEqual([]);
+      expect(recentRuns(snapshotWith([run()]), -1)).toEqual([]);
+    });
+
+    it("handles an empty roster of runs", () => {
+      expect(recentRuns(snapshotWith([]))).toEqual([]);
+    });
+  });
+
+  describe("runTone", () => {
+    it("makes a run that wants something the loud one", () => {
+      expect(runTone("awaiting-approval")).toBe("attention");
+      expect(runTone("planning")).toBe("attention");
+      expect(runTone("acting")).toBe("attention");
+    });
+
+    it("separates a failure from a run the user stopped", () => {
+      expect(runTone("failed")).toBe("bad");
+      expect(runTone("cancelled")).toBe("quiet");
+    });
+
+    it("gives every status a tone", () => {
+      for (const status of RUN_STATUSES) {
+        expect(["attention", "bad", "neutral", "quiet"]).toContain(runTone(status));
+      }
+    });
+  });
+
+  describe("formatRelativeTime", () => {
+    const now = 10_000_000;
+
+    it("reads sub-minute elapsed time as just now", () => {
+      expect(formatRelativeTime(now, now)).toBe("just now");
+      expect(formatRelativeTime(now - 59_000, now)).toBe("just now");
+    });
+
+    it("counts minutes, then hours, then days", () => {
+      expect(formatRelativeTime(now - 60_000, now)).toBe("1 min ago");
+      expect(formatRelativeTime(now - 12 * 60_000, now)).toBe("12 min ago");
+      expect(formatRelativeTime(now - 60 * 60_000, now)).toBe("1 hour ago");
+      expect(formatRelativeTime(now - 5 * 60 * 60_000, now)).toBe("5 hours ago");
+      expect(formatRelativeTime(now - 24 * 60 * 60_000, now)).toBe("yesterday");
+      expect(formatRelativeTime(now - 3 * 24 * 60 * 60_000, now)).toBe("3 days ago");
+    });
+
+    /*
+     * A clock that moved backwards, or a restored run stamped in the future, is
+     * a real state rather than a bug to crash on. It reads as just now, which is
+     * the one thing that is never misleading.
+     */
+    it("does not report a negative elapsed time", () => {
+      expect(formatRelativeTime(now + 60_000, now)).toBe("just now");
+      expect(formatRelativeTime(Number.NaN, now)).toBe("just now");
+    });
+  });
+
+  describe("runMeta", () => {
+    it("agrees with itself about one step", () => {
+      const one = run({ steps: [{ id: "s", kind: "message", label: "x", detail: null, tabId: null, at: 0 }] });
+      expect(runMeta(one, one.startedAt)).toBe("1 step · just now");
+    });
+
+    it("counts steps and elapsed time together", () => {
+      const none = run({ startedAt: 0 });
+      expect(runMeta(none, 12 * 60_000)).toBe("0 steps · 12 min ago");
+    });
+  });
+
+  describe("skillCount", () => {
+    it("is zero when no agent is selected", () => {
+      expect(skillCount(null)).toBe(0);
+    });
+
+    it("counts the agent's own skills", () => {
+      const companion: AgentCompanion = {
+        id: "c1",
+        name: "Scout",
+        role: "research",
+        skillPaths: ["a.md", "b.md"],
+        provider: null,
+        model: null,
+        baseUrl: null,
+        command: null,
+        tuning: emptyTuning()
+      };
+      expect(skillCount(companion)).toBe(2);
+    });
+  });
+});

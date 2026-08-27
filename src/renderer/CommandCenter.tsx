@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { ArrowLeft, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
 import {
   activeCompanion,
   MAX_AGENTS,
@@ -17,14 +17,15 @@ import {
   type ProviderId,
   type ProviderStatus
 } from "../shared/agents.js";
+import type { BrowserSnapshot } from "../shared/browser.js";
 import { canSaveCredential, encryptionNotice } from "./agent-chrome.js";
 import { useFocusTrap } from "./focus-trap.js";
+import { Launcher } from "./Launcher.js";
 import {
   agentKeySource,
   agentKeySummary,
   agentReadiness,
   agentTestRequest,
-  type AgentReadiness,
   canCreateAgent,
   canDeleteAgent,
   canSaveAgent,
@@ -48,7 +49,11 @@ import {
   orchestratorRouteSummary,
   providerStatusFor,
   providerSummary,
+  READINESS_LABEL,
   routeSummary,
+  settingsSectionLabel,
+  SETTINGS_SECTIONS,
+  type SettingsSection,
   testSummary,
   toCompanionDraft,
   toModelTuning,
@@ -72,12 +77,6 @@ type Editing = { readonly mode: "create" } | { readonly mode: "edit"; readonly i
 type DialogTarget =
   | { readonly kind: "orchestrator" }
   | { readonly kind: "agent"; readonly companionId: string | null };
-
-const READINESS_LABEL: Record<AgentReadiness, string> = {
-  ready: "Ready",
-  "needs-key": "Needs a key",
-  "no-encryption": "Cannot store a key"
-};
 
 /*
  * A wrapping `<label>` names the control it contains, but a `<select>` inside
@@ -681,15 +680,26 @@ export type CommandCenterVariant = "sheet" | "page";
  */
 export function CommandCenter({
   snapshot,
+  browser,
   variant = "sheet",
   onClose
 }: {
   readonly snapshot: AgentSnapshot;
+  /** The tabs the launcher offers to share. Unused by the sheet, which has none. */
+  readonly browser: BrowserSnapshot;
   readonly variant?: CommandCenterVariant;
   readonly onClose?: () => void;
 }): React.JSX.Element {
   const bridge = window.openstrawberry.agents;
   const config = snapshot.config;
+
+  /*
+   * As a page this is the launcher, and configuration is a layer over it. As a
+   * sheet there is no launcher to cover, so the same sections are the content
+   * and this stays true throughout.
+   */
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [section, setSection] = useState<SettingsSection>("agents");
 
   const [editing, setEditing] = useState<Editing | null>(null);
   const [draft, setDraft] = useState<AgentDraft>(emptyDraft);
@@ -861,6 +871,20 @@ export function CommandCenter({
 
   const isPage = variant === "page";
 
+  /*
+   * As a page, configuration is a layer the user opens and leaves. As a sheet it
+   * is the whole content, so it is always showing and the nav is pointless — the
+   * sheet is 380px wide and a 208px rail beside it would leave nothing to fill.
+   */
+  const showSettings = !isPage || settingsOpen;
+  const showSection = (candidate: SettingsSection): boolean =>
+    !isPage || section === candidate;
+
+  const closeSettings = useCallback(() => {
+    setSettingsOpen(false);
+    setDialog(null);
+  }, []);
+
   // Deliberately not `.glass`: as a sheet this covers the transcript rather than
   // sitting beside it, and a backdrop blur would turn the log underneath into
   // texture instead of hiding it.
@@ -876,16 +900,36 @@ export function CommandCenter({
       role={isPage ? "region" : "dialog"}
       aria-label="Agent command center"
     >
-      <header className="set-head">
+      {isPage && (
+        <Launcher
+          snapshot={snapshot}
+          browser={browser}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
+      )}
+
+      {showSettings && (
+      <div className={isPage ? "cc-layer" : "cc-plain"}>
+      <header className="set-head cc-head">
+        {isPage && (
+          <button
+            type="button"
+            className="icon-btn cc-back"
+            onClick={closeSettings}
+            aria-label="Back to the launcher"
+          >
+            <ArrowLeft size={16} strokeWidth={1.5} aria-hidden="true" />
+          </button>
+        )}
         <div>
           <span className="eyebrow">Command center</span>
-          <h2>Agents</h2>
+          <h2>{isPage ? "Settings" : "Agents"}</h2>
         </div>
-        {onClose !== undefined && (
+        {(onClose !== undefined || isPage) && (
           <button
             type="button"
             className="icon-btn"
-            onClick={onClose}
+            onClick={isPage ? closeSettings : onClose}
             aria-label="Close command center"
           >
             <X size={15} strokeWidth={1.5} aria-hidden="true" />
@@ -893,7 +937,29 @@ export function CommandCenter({
         )}
       </header>
 
-      <div className="set-body cc-body">
+      <div className={isPage ? "cc-settings" : "set-body cc-body"}>
+      {isPage && (
+        <nav className="cc-nav" aria-label="Settings sections">
+          {SETTINGS_SECTIONS.map((candidate) => (
+            <button
+              key={candidate}
+              type="button"
+              className={`cc-nav-item${section === candidate ? " is-on" : ""}`}
+              aria-current={section === candidate}
+              onClick={() => setSection(candidate)}
+            >
+              {settingsSectionLabel(candidate)}
+            </button>
+          ))}
+          <p className="cc-hint cc-nav-note">
+            Keys are encrypted by the operating system and never read back out.
+            What comes back here is whether one is stored.
+          </p>
+        </nav>
+      )}
+
+      <div className={isPage ? "cc-body cc-pane" : "cc-body-inner"}>
+        {showSection("orchestrator") && (
         <section className="cc-section" aria-labelledby="cc-orchestrator">
           <h3 className="cc-title" id="cc-orchestrator">
             Orchestrator
@@ -913,7 +979,9 @@ export function CommandCenter({
             }}
           />
         </section>
+        )}
 
+        {showSection("agents") && (
         <section className="cc-section" aria-labelledby="cc-roster">
           <h3 className="cc-title" id="cc-roster">
             Roster
@@ -1091,7 +1159,9 @@ export function CommandCenter({
             </form>
           )}
         </section>
+        )}
 
+        {showSection("providers") && (
         <section className="cc-section" aria-labelledby="cc-providers">
           <h3 className="cc-title" id="cc-providers">
             Providers
@@ -1168,7 +1238,11 @@ export function CommandCenter({
             ))}
           </ul>
         </section>
+        )}
       </div>
+      </div>
+      </div>
+      )}
 
       {/*
         Keyed on the target so switching from the orchestrator to an agent, or
