@@ -50,7 +50,7 @@ packaged sandboxed Electron loads.
 
 ### Capability surface
 
-`window.openstrawberry` is thirteen named capability groups, each defined in
+`window.openstrawberry` is sixteen named capability groups, each defined in
 [`src/shared/bridge.ts`](../src/shared/bridge.ts) and each bound to a fixed set
 of channels. There is no generic `invoke` and no renderer-controlled channel
 name, so the surface can only grow by someone adding a function here on purpose.
@@ -70,9 +70,12 @@ name, so the surface can only grow by someone adding a function here on purpose.
 | `plans` | Propose, approve, resolve a step, cancel |
 | `updates` | Check, download, install, and the state behind them |
 | `defaultBrowser` | Read registration state and request it |
+| `bubbles` | Show and hide the one label drawn above a page |
+| `meetings` | Import, extract, review, draft, export, delete |
+| `workflows` | The library, arming against a reviewed version, runs, approvals, and saving a result |
 
 The groups whose state changes without the renderer asking â€” `window`,
-`browser`, `agents`, `downloads`, `tracking`, `plans`, `updates` â€” also push a
+`browser`, `agents`, `downloads`, `tracking`, `plans`, `updates`, `meetings`, `workflows` â€” also push a
 snapshot on a state event, so the chrome re-renders from one authority rather
 than polling. The rest change only in response to a call and return the new
 state from it.
@@ -401,9 +404,11 @@ reads as "no key was ever stored".
 | `bookmarks.json` | Imported bookmarks: title, address, folder path |
 | `staged-passwords.enc` | One `safeStorage` ciphertext per staged credential, with no read path |
 | `migration.json` | Status, timestamps, counts, chosen categories, and the search provider's display name |
+| `meetings.enc` | One `safeStorage` ciphertext holding every transcript, with no plaintext title sidecar beside it |
+| `workflows.enc` | One `safeStorage` ciphertext holding every workflow template and its status. A workflow library is a browsing profile the user wrote themselves, so it is encrypted for the same reason a transcript is |
 
 None of these shapes has anywhere to put a cookie, session token, passkey,
-payment datum, browser password, or API key â€” for the two `.enc` files, the key
+payment datum, browser password, or API key â€” for the `.enc` files, the key
 is the ciphertext and there is no plaintext form on disk. That is a property of
 the types, not of the code that fills them.
 
