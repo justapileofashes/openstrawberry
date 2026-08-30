@@ -4280,6 +4280,133 @@ input[type="range"]:disabled {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Workflows                                                                   */
+/* -------------------------------------------------------------------------- */
+
+/*
+ * The library reuses the plans panel's row shapes deliberately: a workflow and a
+ * plan are both work a person reviews before it runs, and giving them different
+ * furniture would suggest they are read differently.
+ */
+.wf-row,
+.wf-run {
+  margin: var(--s-4) 0 0;
+  padding: var(--s-3) 0 0;
+  border-top: 1px solid rgba(222, 232, 246, 0.1);
+}
+
+/*
+ * The gate. Given its own emphasis because it is the one thing in this panel
+ * that is waiting on the reader rather than reporting to them.
+ */
+.wf-gate {
+  margin: var(--s-3) 0 0;
+  padding: var(--s-3);
+  border: 1px solid rgba(222, 232, 246, 0.24);
+  border-radius: var(--r-xs);
+  background: rgba(8, 9, 12, 0.6);
+}
+
+.wf-gate-summary {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-strong);
+}
+
+.wf-new {
+  margin: var(--s-5) 0 0;
+  padding: var(--s-4) 0 0;
+  border-top: 1px solid rgba(222, 232, 246, 0.1);
+}
+
+.wf-new h3,
+.wf-runs h3 {
+  margin: 0 0 var(--s-3);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.wf-field {
+  display: block;
+  margin: var(--s-3) 0 0;
+}
+
+.wf-field > span {
+  display: block;
+  margin-bottom: var(--s-1);
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.wf-field > input,
+.wf-field > select {
+  width: 100%;
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid rgba(222, 232, 246, 0.1);
+  border-radius: var(--r-xs);
+  background: rgba(8, 9, 12, 0.6);
+  color: var(--ink-strong);
+  font: inherit;
+  font-size: 13px;
+}
+
+.wf-field > input:focus-visible,
+.wf-field > select:focus-visible {
+  outline: none;
+  border-color: rgba(222, 232, 246, 0.24);
+}
+
+.wf-toggle {
+  display: flex;
+  gap: var(--s-2);
+  align-items: center;
+  margin: var(--s-3) 0 0;
+  font-size: 13px;
+  color: var(--ink-strong);
+}
+
+/* Two fields side by side, collapsing rather than overflowing a narrow panel. */
+.wf-schedule {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+}
+
+.wf-schedule > .wf-field {
+  flex: 1 1 8rem;
+}
+
+/*
+ * The review sentence. Given a box of its own because it is the one paragraph
+ * in this panel a person is meant to stop and read rather than skim past.
+ */
+.wf-authority {
+  margin: var(--s-3) 0 0;
+  padding: var(--s-3);
+  border-inline-start: 2px solid rgba(222, 232, 246, 0.24);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-strong);
+}
+
+.wf-error {
+  margin: var(--s-3) 0 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #e0a0a0;
+}
+
+.wf-runs {
+  margin: var(--s-5) 0 0;
+  padding: var(--s-4) 0 0;
+  border-top: 1px solid rgba(222, 232, 246, 0.1);
+}
+
+/* -------------------------------------------------------------------------- */
 /* Updates                                                                     */
 /* -------------------------------------------------------------------------- */
 

@@ -18,6 +18,7 @@ import {
   DOWNLOAD_STATE_EVENT,
   IPC_CHANNELS,
   MEETING_STATE_EVENT,
+  WORKFLOW_STATE_EVENT,
   PLAN_STATE_EVENT,
   UPDATE_STATE_EVENT,
   TRACKING_STATE_EVENT,
@@ -38,6 +39,20 @@ import {
   type MeetingSnapshot
 } from "../shared/meetings.js";
 import { MeetingManager, type MeetingDialogPort } from "./meeting-manager.js";
+import { WorkflowManager } from "./workflow-manager.js";
+import { WorkflowStore } from "./workflow-store.js";
+import {
+  parseWorkflowDraftPayload,
+  parseWorkflowEnablePayload,
+  parseWorkflowIdPayload,
+  parseWorkflowRevisionPayload
+} from "../shared/workflows.js";
+import {
+  parseArtifactRequestPayload,
+  parseResolveWorkflowApprovalPayload,
+  parseStartWorkflowPayload,
+  type WorkflowSnapshot
+} from "../shared/workflow-runs.js";
 import { MeetingStore } from "./meeting-store.js";
 import { parseDownloadIdPayload, type DownloadSnapshot } from "../shared/downloads.js";
 import {
@@ -185,6 +200,7 @@ let updateManager: UpdateManager | null = null;
 let updateTransport: UpdateTransport | null = null;
 let migrationManager: MigrationManager | null = null;
 let meetingManager: MeetingManager | null = null;
+let workflowManager: WorkflowManager | null = null;
 /**
  * Holds the one window that is drawn above the pages, for the hover text that
  * has nowhere in the chrome to go. Opens its renderer on first hover.
@@ -307,6 +323,11 @@ function requireMigrationManager(): MigrationManager {
 function requireMeetingManager(): MeetingManager {
   if (meetingManager === null) throw new Error("Meetings are unavailable.");
   return meetingManager;
+}
+
+function requireWorkflowManager(): WorkflowManager {
+  if (workflowManager === null) throw new Error("Workflows are unavailable.");
+  return workflowManager;
 }
 
 /**
@@ -742,6 +763,35 @@ function createWindow(): void {
     publish: (snapshot: MeetingSnapshot) => sendToRenderer(MEETING_STATE_EVENT, snapshot)
   });
 
+  /*
+   * Workflows drive the browser, so they are given the same port the agent
+   * runtime uses and nothing else. Every tool call they make goes through
+   * `runNamedBrowserTool`, which is what keeps the grant boundary, the
+   * interaction consent, and the submit and password refusals identical to an
+   * interactive run rather than merely similar to one.
+   */
+  workflowManager = new WorkflowManager({
+    store: new WorkflowStore({
+      statePath: join(app.getPath("userData"), "workflows.enc"),
+      cipher
+    }),
+    browser: browserPortFor(browser),
+    dialog: {
+      saveFile: async (request) => {
+        const chosen = await dialog.showSaveDialog(window, {
+          title: request.title,
+          buttonLabel: "Save",
+          defaultPath: request.defaultName,
+          properties: ["dontAddToRecent", "showOverwriteConfirmation"],
+          filters: [{ name: request.extension.toUpperCase(), extensions: [request.extension] }]
+        });
+
+        return chosen.canceled ? null : (chosen.filePath ?? null);
+      }
+    },
+    publish: (snapshot: WorkflowSnapshot) => sendToRenderer(WORKFLOW_STATE_EVENT, snapshot)
+  });
+
   window.once("ready-to-show", () => window.show());
 
   /*
@@ -789,6 +839,13 @@ function createWindow(): void {
     const meetings = meetingManager;
     meetingManager = null;
     meetings?.destroy();
+
+    // Workflows go with them. A scheduled run must not survive the window that
+    // was showing its approvals, and a timer left armed would fire into a
+    // process with no renderer to ask.
+    const workflows = workflowManager;
+    workflowManager = null;
+    workflows?.destroy();
 
     // The agent runtime is torn down next: it holds tab handles through its
     // port, and persisting its state must happen while those are still valid.
@@ -1175,6 +1232,55 @@ function registerIpcHandlers(): void {
    */
   registerTrustedQuery(IPC_CHANNELS.meetingSnapshot, () =>
     requireMeetingManager().snapshot()
+  );
+
+  registerTrustedQuery(IPC_CHANNELS.workflowSnapshot, () =>
+    requireWorkflowManager().snapshot()
+  );
+
+  registerTrustedHandler(IPC_CHANNELS.workflowCreate, parseWorkflowDraftPayload, (payload) =>
+    requireWorkflowManager().create(payload)
+  );
+
+  registerTrustedHandler(IPC_CHANNELS.workflowRevise, parseWorkflowRevisionPayload, (payload) =>
+    requireWorkflowManager().revise(payload.workflowId, payload.draft)
+  );
+
+  registerTrustedHandler(IPC_CHANNELS.workflowSetArmed, parseWorkflowEnablePayload, (payload) =>
+    requireWorkflowManager().setArmed(payload.workflowId, payload.reviewedVersion, payload.enabled)
+  );
+
+  registerTrustedHandler(IPC_CHANNELS.workflowArchive, parseWorkflowIdPayload, (payload) =>
+    requireWorkflowManager().archive(payload.workflowId)
+  );
+
+  registerTrustedHandler(IPC_CHANNELS.workflowDelete, parseWorkflowIdPayload, (payload) =>
+    requireWorkflowManager().remove(payload.workflowId)
+  );
+
+  registerTrustedHandler(IPC_CHANNELS.workflowStart, parseStartWorkflowPayload, (payload) =>
+    requireWorkflowManager().start(payload.workflowId, payload.tabIds)
+  );
+
+  registerTrustedQuery(IPC_CHANNELS.workflowCancel, () =>
+    requireWorkflowManager().cancelActive()
+  );
+
+  registerTrustedHandler(
+    IPC_CHANNELS.workflowResolveApproval,
+    parseResolveWorkflowApprovalPayload,
+    (payload) =>
+      requireWorkflowManager().resolveApproval(payload.runId, payload.approvalId, payload.allow)
+  );
+
+  /*
+   * The one place a dataset leaves the application, and the destination is
+   * chosen here rather than named by the renderer. The panel asks to save a run's
+   * artifact by id; this process finds the body, opens its own save dialog, and
+   * answers only with whether a file was written.
+   */
+  registerTrustedHandler(IPC_CHANNELS.workflowSaveArtifact, parseArtifactRequestPayload, (payload) =>
+    requireWorkflowManager().saveArtifact(payload.runId, payload.artifactId)
   );
 
   registerTrustedHandler(IPC_CHANNELS.meetingCreate, parseCreateMeetingPayload, (payload) =>

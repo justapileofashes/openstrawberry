@@ -143,6 +143,12 @@ export const COMMANDS: readonly Command[] = [
     keywords: ["orchestration", "review", "approve", "steps"]
   },
   {
+    id: "tools.workflows",
+    title: "Workflows",
+    group: "Tools",
+    keywords: ["automation", "schedule", "extract", "scrape", "recurring", "csv"]
+  },
+  {
     id: "tools.meetings",
     title: "Meetings",
     group: "Tools",

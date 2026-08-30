@@ -39,6 +39,11 @@ import { WorkspacesPanel } from "./WorkspacesPanel.js";
 import { GroupsPanel } from "./GroupsPanel.js";
 import { BookmarksPanel } from "./BookmarksPanel.js";
 import { PlansPanel } from "./PlansPanel.js";
+import { WorkflowsPanel } from "./WorkflowsPanel.js";
+import {
+  emptyWorkflowSnapshot,
+  type WorkflowSnapshot
+} from "../shared/workflow-runs.js";
 import { MeetingsPanel } from "./MeetingsPanel.js";
 import { MEETING_REQUEST_FAILED } from "./meeting-chrome.js";
 import {
@@ -354,12 +359,14 @@ export function App(): React.JSX.Element {
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
   const [plansOpen, setPlansOpen] = useState(false);
+  const [workflowsOpen, setWorkflowsOpen] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
   const [updates, setUpdates] = useState<UpdateState>({
     status: "disabled",
     blockers: []
   });
   const [plans, setPlans] = useState<readonly Plan[]>([]);
+  const [workflows, setWorkflows] = useState<WorkflowSnapshot>(emptyWorkflowSnapshot());
   const [meetingsOpen, setMeetingsOpen] = useState(false);
   const [meetings, setMeetings] = useState<MeetingSnapshot>(emptyMeetingSnapshot);
   /*
@@ -579,6 +586,19 @@ export function App(): React.JSX.Element {
   }, []);
 
   /*
+   * Workflows advance without being asked: a run moves step by step and a
+   * schedule fires on its own. Subscribed unconditionally rather than when the
+   * panel opens, so a scheduled run that needs an answer is not invisible
+   * because nobody happened to have the panel up.
+   */
+  useEffect(() => {
+    const workflowBridge = window.openstrawberry.workflows;
+    const unsubscribe = workflowBridge.onState(setWorkflows);
+    void workflowBridge.getSnapshot().then(setWorkflows).catch(() => undefined);
+    return unsubscribe;
+  }, []);
+
+  /*
    * Meetings advance on a provider's schedule, so the panel renders from pushed
    * snapshots rather than polling. Subscribed unconditionally rather than when
    * the panel opens: extraction started before it was closed should still be
@@ -756,6 +776,9 @@ export function App(): React.JSX.Element {
           return;
         case "tools.plans":
           setPlansOpen((open) => !open);
+          return;
+        case "tools.workflows":
+          setWorkflowsOpen((open) => !open);
           return;
         case "tools.meetings":
           setMeetingsOpen((open) => !open);
@@ -1404,6 +1427,49 @@ export function App(): React.JSX.Element {
                 void window.openstrawberry.plans.cancel(planId).then(setPlans);
               }}
               onClose={() => setPlansOpen(false)}
+            />
+          )}
+
+          {workflowsOpen && (
+            <WorkflowsPanel
+              snapshot={workflows}
+              now={Date.now()}
+              onCreate={(draft) => {
+                void window.openstrawberry.workflows.create(draft).then(setWorkflows);
+              }}
+              onSetArmed={(workflowId, version, armed) => {
+                void window.openstrawberry.workflows
+                  .setArmed(workflowId, version, armed)
+                  .then((result) => setWorkflows(result.snapshot));
+              }}
+              /*
+               * The tabs the run may see are the ones currently open. They are
+               * intersected with the workflow's own origins in the trusted
+               * process, so passing the list here grants nothing.
+               */
+              onStart={(workflowId) => {
+                void window.openstrawberry.workflows
+                  .start(
+                    workflowId,
+                    snapshot.tabs.map((entry) => entry.id)
+                  )
+                  .then(setWorkflows);
+              }}
+              onCancel={() => {
+                void window.openstrawberry.workflows.cancel().then(setWorkflows);
+              }}
+              onDelete={(workflowId) => {
+                void window.openstrawberry.workflows.remove(workflowId).then(setWorkflows);
+              }}
+              onDecide={(runId, approvalId, allow) => {
+                void window.openstrawberry.workflows
+                  .resolveApproval(runId, approvalId, allow)
+                  .then(setWorkflows);
+              }}
+              onSaveArtifact={(runId, artifactId) => {
+                void window.openstrawberry.workflows.saveArtifact(runId, artifactId);
+              }}
+              onClose={() => setWorkflowsOpen(false)}
             />
           )}
 

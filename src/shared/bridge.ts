@@ -49,6 +49,8 @@ import type {
   UpdateActionItemPayload,
   UpdateDraftPayload
 } from "./meetings.js";
+export type { WorkflowSnapshot } from "./workflow-runs.js";
+import type { WorkflowSnapshot } from "./workflow-runs.js";
 
 /** Channel names, shared so both sides of the boundary cannot drift apart. */
 export const IPC_CHANNELS = {
@@ -148,7 +150,17 @@ export const IPC_CHANNELS = {
   meetingUpdateAction: "meeting:update-action",
   meetingCreateDraft: "meeting:create-draft",
   meetingUpdateDraft: "meeting:update-draft",
-  meetingExport: "meeting:export"
+  meetingExport: "meeting:export",
+  workflowSnapshot: "workflow:snapshot",
+  workflowCreate: "workflow:create",
+  workflowRevise: "workflow:revise",
+  workflowSetArmed: "workflow:set-armed",
+  workflowArchive: "workflow:archive",
+  workflowDelete: "workflow:delete",
+  workflowStart: "workflow:start",
+  workflowCancel: "workflow:cancel",
+  workflowResolveApproval: "workflow:resolve-approval",
+  workflowSaveArtifact: "workflow:save-artifact"
 } as const;
 
 /** Push channel the main process uses to broadcast browser state changes. */
@@ -186,6 +198,12 @@ export const UPDATE_STATE_EVENT = "update:state-changed";
  * the panel renders from pushed snapshots rather than polling.
  */
 export const MEETING_STATE_EVENT = "meeting:state";
+
+/**
+ * Push channel for workflows. A run advances step by step and a schedule fires
+ * on its own, so the panel renders from pushed snapshots rather than polling.
+ */
+export const WORKFLOW_STATE_EVENT = "workflow:state";
 
 /** Non-secret facts about the running application. */
 export interface ShellInfo {
@@ -672,6 +690,44 @@ export interface MeetingBridge {
   readonly onState: (listener: (snapshot: MeetingSnapshot) => void) => () => void;
 }
 
+/**
+ * The workflow capability surface.
+ *
+ * Every call returns the whole snapshot, so the panel never assembles state from
+ * several answers that could disagree. Nothing here carries a procedure's step
+ * detail for a workflow the user has not opened, and nothing carries an
+ * artifact's contents: `saveArtifact` asks the trusted process to write one
+ * through a native dialog it owns, and gets back only whether it was written.
+ */
+export interface WorkflowBridge {
+  readonly getSnapshot: () => Promise<WorkflowSnapshot>;
+  readonly create: (draft: unknown) => Promise<WorkflowSnapshot>;
+  readonly revise: (workflowId: string, draft: unknown) => Promise<WorkflowSnapshot>;
+  /**
+   * Arms or disarms against the version the user was shown.
+   *
+   * The version travels so the trusted process can refuse a stale decision; the
+   * outcome comes back so the panel can say which refusal it was rather than
+   * appearing to do nothing.
+   */
+  readonly setArmed: (
+    workflowId: string,
+    reviewedVersion: number,
+    armed: boolean
+  ) => Promise<{ readonly outcome: string; readonly snapshot: WorkflowSnapshot }>;
+  readonly archive: (workflowId: string) => Promise<WorkflowSnapshot>;
+  readonly remove: (workflowId: string) => Promise<WorkflowSnapshot>;
+  readonly start: (workflowId: string, tabIds: readonly string[]) => Promise<WorkflowSnapshot>;
+  readonly cancel: () => Promise<WorkflowSnapshot>;
+  readonly resolveApproval: (
+    runId: string,
+    approvalId: string,
+    allow: boolean
+  ) => Promise<WorkflowSnapshot>;
+  readonly saveArtifact: (runId: string, artifactId: string) => Promise<boolean>;
+  readonly onState: (listener: (snapshot: WorkflowSnapshot) => void) => () => void;
+}
+
 export interface OpenStrawberryBridge {
   readonly shell: {
     /** Available synchronously so first paint does not wait on IPC. */
@@ -692,4 +748,5 @@ export interface OpenStrawberryBridge {
   readonly defaultBrowser: DefaultBrowserBridge;
   readonly bubbles: BubbleBridge;
   readonly meetings: MeetingBridge;
+  readonly workflows: WorkflowBridge;
 }

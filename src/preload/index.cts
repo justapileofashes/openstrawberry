@@ -24,6 +24,8 @@ import type {
   DOWNLOAD_STATE_EVENT as DownloadStateEvent,
   IPC_CHANNELS,
   MEETING_STATE_EVENT as MeetingStateEvent,
+  WORKFLOW_STATE_EVENT as WorkflowStateEvent,
+  WorkflowSnapshot,
   PLAN_STATE_EVENT as PlanStateEvent,
   UPDATE_STATE_EVENT as UpdateStateEvent,
   TRACKING_STATE_EVENT as TrackingStateEvent,
@@ -167,7 +169,17 @@ const CHANNEL: Channels = {
   meetingUpdateAction: "meeting:update-action",
   meetingCreateDraft: "meeting:create-draft",
   meetingUpdateDraft: "meeting:update-draft",
-  meetingExport: "meeting:export"
+  meetingExport: "meeting:export",
+  workflowSnapshot: "workflow:snapshot",
+  workflowCreate: "workflow:create",
+  workflowRevise: "workflow:revise",
+  workflowSetArmed: "workflow:set-armed",
+  workflowArchive: "workflow:archive",
+  workflowDelete: "workflow:delete",
+  workflowStart: "workflow:start",
+  workflowCancel: "workflow:cancel",
+  workflowResolveApproval: "workflow:resolve-approval",
+  workflowSaveArtifact: "workflow:save-artifact"
 };
 
 const STATE_EVENT: typeof BrowserStateEvent = "browser:state";
@@ -178,6 +190,7 @@ const TRACKING_EVENT: typeof TrackingStateEvent = "tracking:state";
 const PLAN_EVENT: typeof PlanStateEvent = "plan:state";
 const UPDATE_EVENT: typeof UpdateStateEvent = "update:state-changed";
 const MEETING_STATE: typeof MeetingStateEvent = "meeting:state";
+const WORKFLOW_EVENT: typeof WorkflowStateEvent = "workflow:state";
 
 async function snapshotCall(channel: string, payload?: unknown): Promise<BrowserSnapshot> {
   return (await electron.ipcRenderer.invoke(channel, payload)) as BrowserSnapshot;
@@ -577,6 +590,70 @@ const api: OpenStrawberryBridge = {
       electron.ipcRenderer.on(MEETING_STATE, handler);
       return () => {
         electron.ipcRenderer.removeListener(MEETING_STATE, handler);
+      };
+    }
+  },
+  workflows: {
+    getSnapshot: async (): Promise<WorkflowSnapshot> =>
+      (await electron.ipcRenderer.invoke(CHANNEL.workflowSnapshot)) as WorkflowSnapshot,
+    // The draft is validated in the trusted process, which mints the id. A
+    // renderer cannot name a workflow into existence.
+    create: async (draft: unknown): Promise<WorkflowSnapshot> =>
+      (await electron.ipcRenderer.invoke(CHANNEL.workflowCreate, draft)) as WorkflowSnapshot,
+    revise: async (workflowId: string, draft: unknown): Promise<WorkflowSnapshot> =>
+      (await electron.ipcRenderer.invoke(CHANNEL.workflowRevise, {
+        workflowId,
+        draft
+      })) as WorkflowSnapshot,
+    setArmed: async (
+      workflowId: string,
+      reviewedVersion: number,
+      armed: boolean
+    ): Promise<{ readonly outcome: string; readonly snapshot: WorkflowSnapshot }> =>
+      (await electron.ipcRenderer.invoke(CHANNEL.workflowSetArmed, {
+        workflowId,
+        reviewedVersion,
+        enabled: armed
+      })) as { readonly outcome: string; readonly snapshot: WorkflowSnapshot },
+    archive: async (workflowId: string): Promise<WorkflowSnapshot> =>
+      (await electron.ipcRenderer.invoke(CHANNEL.workflowArchive, {
+        workflowId
+      })) as WorkflowSnapshot,
+    remove: async (workflowId: string): Promise<WorkflowSnapshot> =>
+      (await electron.ipcRenderer.invoke(CHANNEL.workflowDelete, {
+        workflowId
+      })) as WorkflowSnapshot,
+    // The tabs the user picked. Intersected with the workflow's own origins in
+    // the trusted process, so naming one here grants nothing.
+    start: async (workflowId: string, tabIds: readonly string[]): Promise<WorkflowSnapshot> =>
+      (await electron.ipcRenderer.invoke(CHANNEL.workflowStart, {
+        workflowId,
+        tabIds
+      })) as WorkflowSnapshot,
+    cancel: async (): Promise<WorkflowSnapshot> =>
+      (await electron.ipcRenderer.invoke(CHANNEL.workflowCancel)) as WorkflowSnapshot,
+    resolveApproval: async (
+      runId: string,
+      approvalId: string,
+      allow: boolean
+    ): Promise<WorkflowSnapshot> =>
+      (await electron.ipcRenderer.invoke(CHANNEL.workflowResolveApproval, {
+        runId,
+        approvalId,
+        allow
+      })) as WorkflowSnapshot,
+    // Names a run and an artifact, never a destination: the save dialog belongs
+    // to the trusted process, and only whether it was written comes back.
+    saveArtifact: async (runId: string, artifactId: string): Promise<boolean> =>
+      (await electron.ipcRenderer.invoke(CHANNEL.workflowSaveArtifact, {
+        runId,
+        artifactId
+      })) as boolean,
+    onState: (listener: (snapshot: WorkflowSnapshot) => void): (() => void) => {
+      const handler = (_event: unknown, snapshot: WorkflowSnapshot): void => listener(snapshot);
+      electron.ipcRenderer.on(WORKFLOW_EVENT, handler);
+      return () => {
+        electron.ipcRenderer.removeListener(WORKFLOW_EVENT, handler);
       };
     }
   }
