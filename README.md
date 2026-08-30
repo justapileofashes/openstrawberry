@@ -13,9 +13,9 @@ privacy-aware migration. Real Chromium browsing, not a mockup.
 
 Pick your platform:
 
-[![Download for macOS](https://img.shields.io/badge/Download-macOS-f3f1f4?style=for-the-badge&logo=apple&logoColor=white&labelColor=1a191d)](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.1/OpenStrawberry-mac-universal.dmg)
-[![Download for Windows](https://img.shields.io/badge/Download-Windows-f3f1f4?style=for-the-badge&logo=windows&logoColor=white&labelColor=1a191d)](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.1/OpenStrawberry-win-x64.exe)
-[![Download for Linux](https://img.shields.io/badge/Download-Linux-f3f1f4?style=for-the-badge&logo=linux&logoColor=white&labelColor=1a191d)](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.1/OpenStrawberry-linux-x86_64.AppImage)
+[![Download for macOS](https://img.shields.io/badge/Download-macOS-f3f1f4?style=for-the-badge&logo=apple&logoColor=white&labelColor=1a191d)](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.2/OpenStrawberry-mac-universal.dmg)
+[![Download for Windows](https://img.shields.io/badge/Download-Windows-f3f1f4?style=for-the-badge&logo=windows&logoColor=white&labelColor=1a191d)](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.2/OpenStrawberry-win-x64.exe)
+[![Download for Linux](https://img.shields.io/badge/Download-Linux-f3f1f4?style=for-the-badge&logo=linux&logoColor=white&labelColor=1a191d)](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.2/OpenStrawberry-linux-x86_64.AppImage)
 
 > **These installers are unsigned and unnotarised.** Windows SmartScreen and
 > macOS Gatekeeper will warn about them. They carry no provenance beyond their
@@ -28,11 +28,11 @@ Every artifact, including the Linux packages the button row does not cover:
 
 | Platform | Installer |
 |---|---|
-| macOS (Apple silicon and Intel) | [`OpenStrawberry-mac-universal.dmg`](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.1/OpenStrawberry-mac-universal.dmg) |
-| Windows 10 and 11, 64-bit | [`OpenStrawberry-win-x64.exe`](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.1/OpenStrawberry-win-x64.exe) |
-| Linux — runs anywhere | [`OpenStrawberry-linux-x86_64.AppImage`](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.1/OpenStrawberry-linux-x86_64.AppImage) |
-| Linux — Debian and Ubuntu | [`OpenStrawberry-linux-amd64.deb`](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.1/OpenStrawberry-linux-amd64.deb) |
-| Linux — Fedora and RHEL | [`OpenStrawberry-linux-x86_64.rpm`](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.1/OpenStrawberry-linux-x86_64.rpm) |
+| macOS (Apple silicon and Intel) | [`OpenStrawberry-mac-universal.dmg`](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.2/OpenStrawberry-mac-universal.dmg) |
+| Windows 10 and 11, 64-bit | [`OpenStrawberry-win-x64.exe`](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.2/OpenStrawberry-win-x64.exe) |
+| Linux — runs anywhere | [`OpenStrawberry-linux-x86_64.AppImage`](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.2/OpenStrawberry-linux-x86_64.AppImage) |
+| Linux — Debian and Ubuntu | [`OpenStrawberry-linux-amd64.deb`](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.2/OpenStrawberry-linux-amd64.deb) |
+| Linux — Fedora and RHEL | [`OpenStrawberry-linux-x86_64.rpm`](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.2/OpenStrawberry-linux-x86_64.rpm) |
 
 Or build it yourself — an unsigned local build is fine to run, and only
 distribution is gated:
@@ -44,7 +44,7 @@ pnpm install --frozen-lockfile && pnpm package
 ## Status
 
 There is **no stable release**. The current published version is
-**v0.1.2-alpha.1**, an unsigned prerelease — see [Download](#download). The
+**v0.1.2-alpha.2**, an unsigned prerelease — see [Download](#download). The
 in-app updater is on and will offer you further unsigned prereleases; it never
 checks or installs without being asked. Nothing in this repository should be
 treated as production software.
