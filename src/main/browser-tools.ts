@@ -30,7 +30,10 @@ import {
   approvalReason,
   approvalSummary,
   buildPageLinks,
+  buildPageRows,
   formatPageLinks,
+  formatPageRows,
+  type PageRowSet,
   formatReaderDocument,
   formatTabList,
   interactsWithPage,
@@ -248,6 +251,151 @@ const LINKS_SCRIPT = `(() => {
   }
 })()`;
 
+/**
+ * The in-page repeated-row scan.
+ *
+ * A constant this process owns, like `LINKS_SCRIPT`, for the same reason: it is
+ * evaluated in a context this process does not control, so it must depend on
+ * nothing outside itself and must never be assembled from anything a user or a
+ * model typed. There is no parameter, no selector, and no interpolation - a
+ * caller cannot steer where it looks.
+ *
+ * Two shapes are recognised, in order of confidence. A real `<table>` says what
+ * its rows and columns are, so it is preferred outright. Failing that, the scan
+ * looks for a container whose children repeat: several siblings sharing a tag
+ * and a class signature is what a list of cards actually is in markup, and the
+ * largest such group on the page is almost always the content. Anything else -
+ * a page that draws its own grid on a canvas, or one whose rows share no
+ * structure at all - returns nothing, which is the honest answer and is what the
+ * caller reports.
+ *
+ * The bounds here are the page's courtesy limit. The real ones are applied again
+ * on this side by `buildPageRows`.
+ */
+const ROWS_SCRIPT = `(() => {
+  try {
+    const MAX_ROWS = 200;
+    const MAX_CELLS = 24;
+    const CELL = 500;
+
+    const text = (node) => {
+      const value = node && node.innerText ? node.innerText : (node ? node.textContent : "");
+      return String(value || "").replace(/\\s+/g, " ").trim().slice(0, CELL);
+    };
+
+    const linkIn = (node) => {
+      if (!node) return null;
+      const anchors = node.querySelectorAll ? node.querySelectorAll("a[href]") : [];
+      for (const anchor of anchors) {
+        const href = anchor.href;
+        if (typeof href === "string" && (href.startsWith("http:") || href.startsWith("https:"))) {
+          return href.slice(0, 4096);
+        }
+      }
+      return null;
+    };
+
+    const visible = (node) => {
+      if (!node || !node.getBoundingClientRect) return false;
+      const rect = node.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    };
+
+    /* A real table says what it is, so it wins outright. */
+    let best = null;
+    let bestCount = 0;
+    for (const table of document.querySelectorAll("table")) {
+      if (!visible(table)) continue;
+      const bodyRows = table.querySelectorAll("tr");
+      if (bodyRows.length > bestCount) {
+        best = table;
+        bestCount = bodyRows.length;
+      }
+    }
+
+    if (best !== null && bestCount > 1) {
+      const headers = [];
+      const headerCells = best.querySelectorAll("thead th, tr:first-child th");
+      for (const cell of headerCells) {
+        if (headers.length >= MAX_CELLS) break;
+        headers.push(text(cell));
+      }
+
+      const rows = [];
+      for (const tr of best.querySelectorAll("tr")) {
+        if (rows.length >= MAX_ROWS) break;
+        const cells = [];
+        for (const cell of tr.querySelectorAll("td, th")) {
+          if (cells.length >= MAX_CELLS) break;
+          cells.push(text(cell));
+        }
+        if (cells.length === 0) continue;
+        /* The header row is described by 'headers', not repeated as data. */
+        if (headers.length > 0 && rows.length === 0 && tr.querySelector("th") && !tr.querySelector("td")) {
+          continue;
+        }
+        rows.push({ cells: cells, url: linkIn(tr) });
+      }
+
+      return { headers: headers, rows: rows };
+    }
+
+    /* Otherwise, the largest group of siblings that share a shape. */
+    const signature = (node) =>
+      node.tagName + "." + String(node.className || "").split(/\\s+/).sort().join(".");
+
+    let group = null;
+    let groupSize = 0;
+
+    for (const parent of document.querySelectorAll("body *")) {
+      const children = parent.children;
+      if (!children || children.length < 3) continue;
+
+      const counts = new Map();
+      for (const child of children) {
+        const key = signature(child);
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
+
+      for (const [key, count] of counts) {
+        if (count <= groupSize || count < 3) continue;
+        const sample = Array.prototype.filter.call(children, (c) => signature(c) === key);
+        if (!visible(sample[0])) continue;
+        group = sample;
+        groupSize = count;
+      }
+    }
+
+    if (group === null) return { headers: [], rows: [] };
+
+    const rows = [];
+    for (const item of group) {
+      if (rows.length >= MAX_ROWS) break;
+
+      /* A card's cells are its own text runs, in document order. */
+      const cells = [];
+      const parts = item.querySelectorAll("*");
+      for (const part of parts) {
+        if (cells.length >= MAX_CELLS) break;
+        if (part.children.length > 0) continue;
+        const value = text(part);
+        if (value.length > 0) cells.push(value);
+      }
+      if (cells.length === 0) {
+        const whole = text(item);
+        if (whole.length > 0) cells.push(whole);
+      }
+
+      rows.push({ cells: cells, url: linkIn(item) });
+    }
+
+    return { headers: [], rows: rows };
+  } catch {
+    /* A page that throws while being scanned simply has no rows to offer. */
+    return { headers: [], rows: [] };
+  }
+})()`;
+
 function ok(text: string): McpToolResult {
   return { text, isError: false, image: null };
 }
@@ -342,6 +490,62 @@ async function captureAndRemember(
 }
 
 /**
+ * Whether this run may touch that tab at all, as a sentence or null.
+ *
+ * Factored out so the grant boundary is decided in exactly one place. Two
+ * callers need it - the tool executor below, and the structured row reader the
+ * workflow runner uses - and two copies of an authority check is one copy too
+ * many. It covers reads and writes alike: asking a user to approve an action on
+ * a tab the run was never given is a gate that can only be answered wrongly.
+ */
+export function tabAccessRefusal(
+  port: BrowserToolPort,
+  session: BrowserToolSession,
+  tabId: string
+): string | null {
+  if (tabOf(port.snapshot(), tabId) === null) {
+    return `There is no tab ${tabId}. Call list_tabs for the tabs available.`;
+  }
+  if (!session.granted(tabId)) {
+    return `This run was not granted ${tabId}. Ask the user to include that tab, or work with the tabs list_tabs reports.`;
+  }
+  return null;
+}
+
+/**
+ * The repeated rows on a page, as data rather than as a sentence.
+ *
+ * `page_rows` exists twice for one reason: a model needs the rows as text it can
+ * read, and the workflow runner needs them as values it can put in a column. The
+ * two share the script, the rebuilding, and - through `tabAccessRefusal` - the
+ * grant check, so this is a second *shape* of the same read and not a second
+ * path to the page. It performs no action and asks for no approval, because
+ * reading a granted tab never did.
+ */
+export async function readPageRows(
+  port: BrowserToolPort,
+  session: BrowserToolSession,
+  tabId: string
+): Promise<
+  { readonly ok: true; readonly rows: PageRowSet } | { readonly ok: false; readonly message: string }
+> {
+  const refusal = tabAccessRefusal(port, session, tabId);
+  if (refusal !== null) return { ok: false, message: refusal };
+
+  const contents = port.contentsFor(tabId);
+  if (contents === null) return { ok: false, message: "That tab has no live page to read." };
+
+  let raw: unknown;
+  try {
+    raw = await contents.executeJavaScript(ROWS_SCRIPT);
+  } catch {
+    return { ok: false, message: "That page could not be read." };
+  }
+
+  return { ok: true, rows: buildPageRows(raw) };
+}
+
+/**
  * Runs a call named the way a model names one: a string and a bag.
  *
  * The single entrance both transports use. An MCP client sends a name and an
@@ -401,14 +605,8 @@ export async function runBrowserTool(
    */
   const target = targetTabOf(call);
   if (target !== null) {
-    if (tabOf(port.snapshot(), target) === null) {
-      return failed(`There is no tab ${target}. Call list_tabs for the tabs available.`);
-    }
-    if (!session.granted(target)) {
-      return failed(
-        `This run was not granted ${target}. Ask the user to include that tab, or work with the tabs list_tabs reports.`
-      );
-    }
+    const refusal = tabAccessRefusal(port, session, target);
+    if (refusal !== null) return failed(refusal);
   }
 
   if (mutatesBrowser(call.name)) {
@@ -479,6 +677,20 @@ export async function runBrowserTool(
       }
 
       return fromPage(formatPageLinks(buildPageLinks(raw)));
+    }
+
+    case "page_rows": {
+      const contents = port.contentsFor(call.tabId);
+      if (contents === null) return failed("That tab has no live page to read.");
+
+      let raw: unknown;
+      try {
+        raw = await contents.executeJavaScript(ROWS_SCRIPT);
+      } catch {
+        return failed("That page could not be read.");
+      }
+
+      return fromPage(formatPageRows(buildPageRows(raw)));
     }
 
     case "screenshot": {

@@ -6,6 +6,11 @@ import {
   BROWSER_TOOL_NAMES,
   BROWSER_TOOLS,
   buildPageLinks,
+  buildPageRows,
+  formatPageRows,
+  MAX_PAGE_ROWS,
+  MAX_ROW_CELLS,
+  MAX_ROW_CELL_LENGTH,
   formatPageLinks,
   formatReaderDocument,
   formatTabList,
@@ -48,6 +53,7 @@ const MINIMAL_ARGS: Readonly<Record<BrowserToolName, Record<string, unknown>>> =
   snapshot: { tabId: "tab-1" },
   read_page: { tabId: "tab-1" },
   page_links: { tabId: "tab-1" },
+  page_rows: { tabId: "tab-1" },
   screenshot: { tabId: "tab-1" },
   act: { tabId: "tab-1", steps: [{ kind: "click", ref: "e1" }] },
   wait_for: { tabId: "tab-1", until: "idle" },
@@ -370,6 +376,68 @@ describe("formatPageLinks", () => {
 
   it("prints a bare address when the label is empty", () => {
     expect(formatPageLinks([{ url: "https://a.test/", text: "" }])).toContain("https://a.test/");
+  });
+});
+
+describe("rebuilding rows a page returned", () => {
+  /*
+   * The same posture the link scan takes. The script runs inside a page that can
+   * redefine everything it touches, so nothing it returns is believed.
+   */
+  it("reads a well-formed row set", () => {
+    const set = buildPageRows({
+      headers: ["Product", "Price"],
+      rows: [{ cells: ["Widget", "$5"], url: "https://shop.test/widget" }]
+    });
+
+    expect(set.headers).toEqual(["Product", "Price"]);
+    expect(set.rows[0]?.cells).toEqual(["Widget", "$5"]);
+    expect(set.rows[0]?.url).toBe("https://shop.test/widget");
+  });
+
+  it("drops a row-level address the browser would refuse", () => {
+    const set = buildPageRows({
+      headers: [],
+      rows: [{ cells: ["Widget"], url: "javascript:alert(1)" }]
+    });
+
+    expect(set.rows[0]?.url).toBeNull();
+  });
+
+  it("collapses whitespace so a cell cannot hide a paragraph", () => {
+    const set = buildPageRows({ headers: [], rows: [{ cells: ["  a\n\n  b  "], url: null }] });
+    expect(set.rows[0]?.cells[0]).toBe("a b");
+  });
+
+  it("skips a row that is entirely blank", () => {
+    const set = buildPageRows({ headers: [], rows: [{ cells: ["", "  "], url: null }] });
+    expect(set.rows).toEqual([]);
+  });
+
+  it("applies its own caps whatever the page returned", () => {
+    const set = buildPageRows({
+      headers: Array.from({ length: 200 }, () => "h"),
+      rows: Array.from({ length: 5000 }, () => ({ cells: ["x"], url: null }))
+    });
+
+    expect(set.headers.length).toBeLessThanOrEqual(MAX_ROW_CELLS);
+    expect(set.rows.length).toBeLessThanOrEqual(MAX_PAGE_ROWS);
+    expect(set.dropped).toBeGreaterThan(0);
+  });
+
+  it("bounds one enormous cell", () => {
+    const set = buildPageRows({ headers: [], rows: [{ cells: ["x".repeat(9000)], url: null }] });
+    expect((set.rows[0]?.cells[0] ?? "").length).toBeLessThanOrEqual(MAX_ROW_CELL_LENGTH);
+  });
+
+  it("reads anything that is not a row set as no rows", () => {
+    expect(buildPageRows(null).rows).toEqual([]);
+    expect(buildPageRows("rows").rows).toEqual([]);
+    expect(buildPageRows([{ cells: ["a"] }]).rows).toEqual([]);
+  });
+
+  it("says plainly when a page offered nothing repeated", () => {
+    expect(formatPageRows({ headers: [], rows: [], dropped: 0 })).toContain("no repeated rows");
   });
 });
 

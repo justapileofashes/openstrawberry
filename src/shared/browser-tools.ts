@@ -50,6 +50,7 @@ export const BROWSER_TOOL_NAMES = [
   "snapshot",
   "read_page",
   "page_links",
+  "page_rows",
   "screenshot",
   "act",
   "wait_for",
@@ -222,6 +223,7 @@ export type BrowserToolCall =
   | { readonly name: "snapshot"; readonly tabId: string }
   | { readonly name: "read_page"; readonly tabId: string }
   | { readonly name: "page_links"; readonly tabId: string }
+  | { readonly name: "page_rows"; readonly tabId: string }
   | { readonly name: "screenshot"; readonly tabId: string }
   | { readonly name: "act"; readonly tabId: string; readonly steps: readonly ActStep[] }
   | {
@@ -359,6 +361,7 @@ export function parseBrowserToolCall(
     case "snapshot":
     case "read_page":
     case "page_links":
+    case "page_rows":
     case "screenshot":
     case "close_tab":
     case "go_back":
@@ -478,6 +481,19 @@ export const BROWSER_TOOLS: readonly McpToolDescriptor[] = [
     description:
       "List the http and https links on the page in a tab, with their visible text. " +
       "Use this to find where to go next instead of guessing an address.",
+    inputSchema: {
+      type: "object",
+      properties: TAB_ID_PROPERTY,
+      required: ["tabId"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "page_rows",
+    description:
+      "Read the repeated rows on the page in a tab: table rows, and lists whose items " +
+      "share a shape. Returns cells as text, with each row's own link where it has one. " +
+      "Use this instead of reading the whole page when you want a table out of it.",
     inputSchema: {
       type: "object",
       properties: TAB_ID_PROPERTY,
@@ -724,6 +740,7 @@ export function approvalSummary(call: BrowserToolCall, agentName: string): strin
     case "snapshot":
     case "read_page":
     case "page_links":
+    case "page_rows":
     case "screenshot":
     case "act":
     case "wait_for":
@@ -897,4 +914,109 @@ export function formatPageLinks(links: readonly PageLink[]): string {
   );
 
   return `${links.length} link${links.length === 1 ? "" : "s"}:\n${lines.join("\n")}`;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Rows                                                                       */
+/* ------------------------------------------------------------------------- */
+
+/** How many repeated rows one read reports. A long table is cut, not refused. */
+export const MAX_PAGE_ROWS = 200;
+
+/** How many cells one row may carry. */
+export const MAX_ROW_CELLS = 24;
+
+/** How much text one cell may hold. */
+export const MAX_ROW_CELL_LENGTH = 500;
+
+/**
+ * One repeated item on a page.
+ *
+ * `cells` are positional because that is what the page actually offers: a table
+ * row is an ordered set of cells, and a card is an ordered set of text runs.
+ * Naming them is a decision the user makes in a schema, not one this scan is in
+ * a position to make. `headers` is what the page called its columns where it
+ * said so at all, offered as a suggestion for that naming.
+ */
+export interface PageRow {
+  readonly cells: readonly string[];
+  /** The row's own link, where it has exactly one. */
+  readonly url: string | null;
+}
+
+export interface PageRowSet {
+  readonly headers: readonly string[];
+  readonly rows: readonly PageRow[];
+  /** How many rows the page offered beyond the cap. */
+  readonly dropped: number;
+}
+
+function rowText(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.replace(/\s+/gu, " ").trim().slice(0, MAX_ROW_CELL_LENGTH);
+}
+
+/**
+ * Rebuilds a row set from whatever an in-page script handed back.
+ *
+ * The same posture `buildPageLinks` takes, and for the same reason: the script
+ * runs inside a page that can redefine everything it touches, so every cell is
+ * re-cleaned here and every row-level address is put through the agent address
+ * gate again. A page that returns ten thousand rows of a megabyte each gets the
+ * caps applied on this side, whatever the script politely asked for.
+ */
+export function buildPageRows(raw: unknown): PageRowSet {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return { headers: [], rows: [], dropped: 0 };
+  }
+
+  const source = raw as Record<string, unknown>;
+
+  const headers = Array.isArray(source["headers"])
+    ? source["headers"].slice(0, MAX_ROW_CELLS).map(rowText)
+    : [];
+
+  const rawRows = Array.isArray(source["rows"]) ? source["rows"] : [];
+  const rows: PageRow[] = [];
+
+  for (const entry of rawRows) {
+    if (rows.length >= MAX_PAGE_ROWS) break;
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) continue;
+
+    const candidate = entry as Record<string, unknown>;
+    const rawCells = Array.isArray(candidate["cells"]) ? candidate["cells"] : [];
+    const cells = rawCells.slice(0, MAX_ROW_CELLS).map(rowText);
+
+    // A row that is entirely blank is a spacer in the markup, not a record.
+    if (cells.every((cell) => cell.length === 0)) continue;
+
+    const url = candidate["url"];
+    const usable =
+      typeof url === "string" && url.length <= MAX_ADDRESS_LENGTH && isAgentNavigableUrl(url);
+
+    rows.push({ cells, url: usable ? (url as string) : null });
+  }
+
+  const dropped = Math.max(0, rawRows.length - rows.length);
+  return { headers, rows, dropped };
+}
+
+export function formatPageRows(set: PageRowSet): string {
+  if (set.rows.length === 0) {
+    return "This page has no repeated rows this scan can see. It may draw its own table, in which case read_page or snapshot may still work.";
+  }
+
+  const lines: string[] = [];
+  if (set.headers.length > 0) lines.push(set.headers.join("\t"));
+
+  for (const row of set.rows) {
+    lines.push(row.url === null ? row.cells.join("\t") : `${row.cells.join("\t")}\t${row.url}`);
+  }
+
+  const footer =
+    set.dropped === 0
+      ? ""
+      : `\n\n[${set.dropped} further row${set.dropped === 1 ? "" : "s"} not shown.]`;
+
+  return `${set.rows.length} row${set.rows.length === 1 ? "" : "s"}:\n${lines.join("\n")}${footer}`;
 }
