@@ -72,26 +72,27 @@ function filterDef(blur) {
   </filter>`;
 }
 
-/** The app mark: a circle crossed by a vertical and a horizontal rule. */
-function mark(x, y, size, stroke) {
-  const r = size / 2;
-  return `<g transform="translate(${x} ${y})" fill="none" stroke="${INK_STRONG}"
-             stroke-width="${stroke}" stroke-linecap="round">
-    <circle cx="${r}" cy="${r}" r="${r - stroke}"/>
-    <path d="M${r} ${stroke * 0.6} V${size - stroke * 0.6}"/>
-    <path d="M${stroke * 0.6} ${r} H${size - stroke * 0.6}"/>
-  </g>`;
+/**
+ * The app's own mark, embedded rather than redrawn.
+ *
+ * An earlier version of this script drew an approximation here, and the result
+ * was an installer wearing a different logo from the application it installs -
+ * the exact inconsistency the artwork exists to remove. `resources/icon.svg` is
+ * the one mark, so it is rasterised once and placed as an image.
+ */
+function mark(x, y, size, iconPng) {
+  return `<image x="${x}" y="${y}" width="${size}" height="${size}" href="${iconPng}"/>`;
 }
 
 /** 164x314: the welcome and finish pages. The only slot with room to breathe. */
-function sidebarSvg(tone) {
+function sidebarSvg(tone, iconPng) {
   const rgb = tone === "remove" ? BAD : ACCENT_WARM;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="164" height="314" viewBox="0 0 164 314">
     <defs>${filterDef(34)}</defs>
     <rect width="164" height="314" fill="${BG_DEEP}"/>
     ${pool({ cx: 26, cy: 54, r: 118, rgb: SHINE, alpha: 0.5, blur: 34 })}
     ${pool({ cx: 150, cy: 268, r: 96, rgb, alpha: 0.34, blur: 34 })}
-    ${mark(18, 196, 26, 1.5)}
+    ${mark(18, 194, 28, iconPng)}
     <text x="18" y="248" fill="${INK_STRONG}" font-family="Segoe UI, sans-serif"
           font-size="19" font-weight="200" letter-spacing="-0.6">Open</text>
     <text x="18" y="268" fill="${INK_STRONG}" font-family="Segoe UI, sans-serif"
@@ -102,13 +103,13 @@ function sidebarSvg(tone) {
 }
 
 /** 150x57: the strip above every inner page. */
-function headerSvg(tone) {
+function headerSvg(tone, iconPng) {
   const rgb = tone === "remove" ? BAD : SHINE;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="150" height="57" viewBox="0 0 150 57">
     <defs>${filterDef(22)}</defs>
     <rect width="150" height="57" fill="${BG_DEEP}"/>
     ${pool({ cx: 132, cy: 2, r: 62, rgb, alpha: 0.44, blur: 22 })}
-    ${mark(12, 18, 20, 1.6)}
+    ${mark(12, 18, 21, iconPng)}
     <text x="40" y="33" fill="${INK_STRONG}" font-family="Segoe UI, sans-serif"
           font-size="11" font-weight="300">OpenStrawberry</text>
   </svg>`;
@@ -252,15 +253,41 @@ app.whenReady().then(async () => {
     written.push(`${name} (${buffer.length.toLocaleString()} bytes)`);
   };
 
-  write("installer-sidebar.bmp", encodeBmp(await raster(sidebarSvg("install"), 164, 314), 164, 314));
-  write("installer-header.bmp", encodeBmp(await raster(headerSvg("install"), 150, 57), 150, 57));
-  write("uninstaller-sidebar.bmp", encodeBmp(await raster(sidebarSvg("remove"), 164, 314), 164, 314));
-  write("uninstaller-header.bmp", encodeBmp(await raster(headerSvg("remove"), 150, 57), 150, 57));
+  /*
+   * The mark, as a PNG data URI the artwork SVGs can place.
+   *
+   * Rendered at 4x the largest use and scaled down by the `<image>`, because the
+   * sidebar is rasterised once at 164px wide and a mark drawn at its final 28px
+   * would carry that resolution into a canvas doing its own smoothing.
+   */
+  const iconSource = readFileSync(join(root, "resources", "icon.svg"), "utf8");
+  const iconPng = await win.webContents.executeJavaScript(`
+    (async () => {
+      const url = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(${JSON.stringify(iconSource)});
+      const image = new Image();
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(new Error("icon failed to decode"));
+        image.src = url;
+      });
+      const canvas = document.createElement("canvas");
+      canvas.width = 112;
+      canvas.height = 112;
+      const ctx = canvas.getContext("2d");
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(image, 0, 0, 112, 112);
+      return canvas.toDataURL("image/png");
+    })()
+  `);
 
-  const iconSvg = readFileSync(join(root, "resources", "icon.svg"), "utf8");
+  write("installer-sidebar.bmp", encodeBmp(await raster(sidebarSvg("install", iconPng), 164, 314), 164, 314));
+  write("installer-header.bmp", encodeBmp(await raster(headerSvg("install", iconPng), 150, 57), 150, 57));
+  write("uninstaller-sidebar.bmp", encodeBmp(await raster(sidebarSvg("remove", iconPng), 164, 314), 164, 314));
+  write("uninstaller-header.bmp", encodeBmp(await raster(headerSvg("remove", iconPng), 150, 57), 150, 57));
+
   const frames = [];
   for (const size of ICO_SIZES) {
-    frames.push({ size, rgba: await raster(iconSvg, size, size) });
+    frames.push({ size, rgba: await raster(iconSource, size, size) });
   }
   const ico = encodeIco(frames);
   write("installer-icon.ico", ico);

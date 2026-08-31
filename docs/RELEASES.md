@@ -30,8 +30,30 @@ A release publishes more than these five; the updater's half of it —
 [`UPDATES.md`](UPDATES.md). `SHA256SUMS.txt` and a `provenance-*.json` per
 runner are published alongside.
 
-The Windows target is a one-click, per-user NSIS installer.
-`allowToChangeInstallationDirectory` stays disabled.
+The Windows target is a per-user NSIS installer with a welcome, progress and
+finish page. `allowToChangeInstallationDirectory` stays disabled, so those pages
+carry no decision about where files land — the two extra clicks are Next and
+Install.
+
+It was a one-click install until the artwork existed. Two things bought the
+pages: `installerSidebar` is only drawn on the welcome and finish screens, so a
+one-click install could show none of the branding; and a one-click uninstall has
+nowhere to say that removing the application **keeps every workflow, transcript
+and bookmark on disk**. `deleteAppDataOnUninstall` has always been false, and
+until now nothing told the person so.
+
+What the installer's own text says lives in
+[`resources/installer.nsh`](../resources/installer.nsh) under `customHeader`,
+which is the only point at which MUI page text can still be set. There is
+deliberately no offer to delete the data folder: `staged-passwords.enc`,
+`meetings.enc` and `workflows.enc` are unrecoverable once gone, and an
+uninstaller is the worst place on the machine for an irreversible tick-box.
+
+The artwork itself — two BMPs and two ICOs, from
+[`scripts/render-installer-art.mjs`](../scripts/render-installer-art.mjs) via
+`pnpm installer:art` — is the whole of what NSIS lets anyone restyle. The
+buttons, the progress bar and the window frame are Win32 common controls and
+stay the system's, whatever the rest of the product looks like.
 
 ## Release gate
 

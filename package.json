@@ -57,6 +57,7 @@
     "vitest": "4.1.10",
     "wait-on": "9.1.0"
   },
+  "comment:nsis": "The artwork keys are the whole of what NSIS lets anyone restyle: two BMPs and two ICOs, produced by pnpm installer:art from the same tokens as the app. The buttons, the progress bar and the frame are Win32 common controls and stay the system's. oneClick is false because the sidebar is only drawn on the welcome and finish pages, and because a one-click install has nowhere to say that uninstalling keeps your data - which is the one thing the last screen of a browser's life ought to be clear about. The cost is two clicks; allowToChangeInstallationDirectory stays disabled, so those clicks are Next and Install rather than a directory decision nobody wants to make.",
   "comment:build": "The mac block builds a DMG and a ZIP from one universal app. The DMG is what a person downloads; the ZIP is what the updater downloads, because Squirrel.Mac can only apply an update delivered as a ZIP - a mac channel shipping only a DMG publishes metadata pointing at a file it cannot install. Comment keys live out here: electron-builder validates its own blocks against a schema, and pnpm verify:config fails an unrecognised option inside one.",
   "build": {
     "appId": "io.openstrawberry.browser",
@@ -116,10 +117,9 @@
         ]
       }
     },
-    "comment:nsis": "The artwork keys are the whole of what NSIS lets anyone restyle: two BMPs and two ICOs, produced by pnpm installer:art from the same tokens as the app. The buttons, the progress bar and the frame are Win32 common controls and stay the system's. installerSidebar and uninstallerSidebar are only drawn when oneClick is false - they are declared now so that flipping that switch is a one-line change rather than an asset hunt.",
     "nsis": {
       "include": "resources/installer.nsh",
-      "oneClick": true,
+      "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": false,
       "createDesktopShortcut": true,

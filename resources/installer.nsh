@@ -57,6 +57,36 @@
 !define OPENSTRAWBERRY_CLIENT_KEY "Software\Clients\StartMenuInternet\${OPENSTRAWBERRY_CLIENT}"
 !define OPENSTRAWBERRY_CAPABILITIES_KEY "${OPENSTRAWBERRY_CLIENT_KEY}\Capabilities"
 
+# The words on the pages.
+#
+# `customHeader` is included before MUI defines its pages, which is the only
+# point at which these can still be set - defining them inside customInstall
+# would be too late and would silently do nothing.
+#
+# The uninstaller's text is the reason this macro exists at all.
+# `deleteAppDataOnUninstall` is false, so removing the application keeps every
+# workflow, transcript and bookmark on disk. Stock NSIS never mentions it, which
+# leaves a person removing a browser guessing whether their encrypted stores
+# went with it. Saying so is free, and it is the one thing the last screen of a
+# browser's life ought to be clear about.
+#
+# What is deliberately not offered anywhere here is a checkbox to delete that
+# folder. `staged-passwords.enc`, `meetings.enc` and `workflows.enc` are
+# unrecoverable once gone, and an uninstaller is the worst place on the machine
+# for an irreversible tick-box nobody reads.
+!macro customHeader
+  !define MUI_WELCOMEPAGE_TITLE "OpenStrawberry"
+  !define MUI_WELCOMEPAGE_TEXT "A local-first agentic browser.$\r$\n$\r$\nThis installs for you only and needs no administrator. Nothing is set as your default browser - you choose that inside the application.$\r$\n$\r$\nThis build is not signed, so Windows will warn about it."
+
+  !define MUI_FINISHPAGE_TITLE "Installed"
+  !define MUI_FINISHPAGE_TEXT "OpenStrawberry is in your Start menu.$\r$\n$\r$\nIt has registered itself as a browser Windows knows about, but it has not claimed any file type or link. That decision stays yours."
+
+  !define MUI_UNCONFIRMPAGE_TEXT_TOP "The application and its Start-menu entry will be removed, and it will stop being offered as a browser.$\r$\n$\r$\nYour data stays. Bookmarks, workflows, transcripts and saved settings are kept in your user folder. Delete that folder yourself if you want them gone."
+
+  !define MUI_UNFINISHPAGE_TITLE "Removed"
+  !define MUI_UNFINISHPAGE_TEXT "OpenStrawberry is off this machine.$\r$\n$\r$\nWhat it stored for you is still at %APPDATA%\OpenStrawberry."
+!macroend
+
 !macro customInstall
   # 1. The ProgID - what an association names.
   WriteRegStr SHELL_CONTEXT "Software\Classes\${OPENSTRAWBERRY_PROGID}" "" "OpenStrawberry HTML Document"
