@@ -128,7 +128,6 @@ pnpm install --frozen-lockfile && pnpm check && pnpm test && pnpm build
 - [`docs/MIGRATION_PRIVACY.md`](docs/MIGRATION_PRIVACY.md) — exactly what migration reads, refuses to read, and writes
 - [`docs/RELEASES.md`](docs/RELEASES.md) — signing gate, artifact rules, and the unsigned-prerelease exception
 - [`docs/UPDATES.md`](docs/UPDATES.md) — updater state machine and activation gate
-- [`docs/OPENSTRAWBERRY_PLAN.md`](docs/OPENSTRAWBERRY_PLAN.md) — product plan and milestone status
 
 ## Licence
 
