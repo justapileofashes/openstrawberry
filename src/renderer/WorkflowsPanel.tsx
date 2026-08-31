@@ -18,6 +18,7 @@ import {
 import type { WorkflowSnapshot } from "../shared/workflow-runs.js";
 import type { WorkflowDraft } from "../shared/workflows.js";
 import { SelectField } from "./SelectField.js";
+import { TimeField } from "./TimeField.js";
 
 const WEEKDAYS: readonly string[] = [
   "Sunday",
@@ -137,19 +138,14 @@ function NewWorkflow({
             />
           </div>
 
-          <label className="wf-field">
+          <div className="wf-field">
             <span>Time</span>
-            <input
-              type="time"
-              value={`${String(Math.floor(form.minuteOfDay / 60)).padStart(2, "0")}:${String(
-                form.minuteOfDay % 60
-              ).padStart(2, "0")}`}
-              onChange={(event) => {
-                const [hours, minutes] = event.target.value.split(":");
-                patch({ minuteOfDay: Number(hours ?? 0) * 60 + Number(minutes ?? 0) });
-              }}
+            <TimeField
+              label="Time"
+              minuteOfDay={form.minuteOfDay}
+              onChange={(minuteOfDay) => patch({ minuteOfDay })}
             />
-          </label>
+          </div>
         </div>
       )}
 

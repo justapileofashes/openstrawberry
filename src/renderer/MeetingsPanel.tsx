@@ -37,6 +37,7 @@ import {
 } from "../shared/meetings.js";
 import type { AgentCompanion, AgentConfigStatus } from "../shared/agents.js";
 import { SelectField } from "./SelectField.js";
+import { DateField } from "./DateField.js";
 
 /**
  * Everything the panel can ask the trusted process to do.
@@ -270,26 +271,27 @@ function ActionCard({
           />
         </label>
 
-        <label className="mt-field">
+        <div className="mt-field">
           <span>Due</span>
           {/*
-            A date input rather than free text, so the only value that can reach
+            A calendar rather than free text, so the only value that can reach
             the trusted process is a calendar day. A date the parser refuses is
             rejected there too; keeping the control narrow means a user never
-            meets that rejection.
+            meets that rejection. The popover is drawn here rather than by
+            Chromium, which offers no way to theme its own.
           */}
-          <input
-            type="date"
+          <DateField
+            label="Due"
             value={item.dueDate ?? ""}
-            onChange={(event) =>
+            onChange={(dueDate) =>
               actions.onUpdateAction({
                 meetingId: meeting.id,
                 actionItemId: item.id,
-                dueDate: event.target.value.length === 0 ? null : event.target.value
+                dueDate: dueDate.length === 0 ? null : dueDate
               })
             }
           />
-        </label>
+        </div>
       </div>
 
       <Evidence meeting={meeting} ids={item.evidenceSegmentIds} />

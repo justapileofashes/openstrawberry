@@ -1987,6 +1987,210 @@ input[type="radio"]:disabled:checked {
   color: var(--ink-strong);
 }
 
+/* Date and time
+ *
+ * Both fields share a trigger and a popover shell; only what is inside differs.
+ * The value is monospaced because an ISO date and a clock time are values to be
+ * read off, not prose.
+ */
+.dt-host {
+  position: relative;
+  min-width: 0;
+}
+
+.dt-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  width: 100%;
+  padding: 6px var(--s-3);
+  border: 1px solid rgba(222, 232, 246, 0.1);
+  border-radius: var(--r-xs);
+  background: rgba(8, 9, 12, 0.6);
+  color: var(--ink-strong);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--d-fast) var(--ease);
+}
+
+.dt-trigger:hover:not(:disabled),
+.dt-trigger[aria-expanded="true"] {
+  border-color: rgba(232, 227, 213, 0.26);
+}
+
+.dt-trigger:focus-visible {
+  outline: none;
+  border-color: rgba(232, 227, 213, 0.26);
+  box-shadow: 0 0 0 3px rgba(232, 227, 213, 0.06);
+}
+
+.dt-trigger:disabled {
+  opacity: 0.34;
+  cursor: default;
+}
+
+.dt-trigger svg {
+  flex: none;
+  color: var(--ink-muted);
+}
+
+.dt-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dt-pop {
+  position: absolute;
+  left: 0;
+  top: calc(100% + var(--s-2));
+  z-index: 40;
+  width: 232px;
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  animation: pop-in var(--d-base) var(--ease) both;
+  transform-origin: top left;
+}
+
+.dt-month {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--s-2);
+  font-size: 11.5px;
+  color: var(--ink-strong);
+}
+
+.dt-step {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  transition: color var(--d-fast) var(--ease);
+}
+
+.dt-step:hover {
+  color: var(--ink-strong);
+}
+
+.dt-week {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  margin-bottom: var(--s-1);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--ink-quiet);
+  text-align: center;
+}
+
+.dt-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.dt-day {
+  padding: 4px 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--ink-muted);
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  cursor: pointer;
+  transition:
+    background var(--d-fast) var(--ease),
+    color var(--d-fast) var(--ease);
+}
+
+.dt-day:hover {
+  background: rgba(232, 227, 213, 0.1);
+  color: var(--ink-strong);
+}
+
+/* Days borrowed from the neighbouring months are present for the grid's shape,
+   not for reading. */
+.dt-day[data-outside] {
+  color: var(--ink-quiet);
+}
+
+/* Today is marked by a rule under it rather than a fill, so it cannot be
+   mistaken for the selection. */
+.dt-day[data-today] {
+  box-shadow: inset 0 -1px 0 var(--accent-warm);
+}
+
+.dt-day[data-chosen] {
+  background: rgba(232, 227, 213, 0.85);
+  color: var(--bg);
+}
+
+.dt-day:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(232, 227, 213, 0.24);
+}
+
+.dt-pop-time {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-1);
+  width: 148px;
+  padding: var(--s-1);
+}
+
+.dt-col {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 168px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.dt-col::-webkit-scrollbar {
+  display: none;
+}
+
+.dt-slot {
+  padding: 5px 9px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--d-fast) var(--ease),
+    color var(--d-fast) var(--ease);
+}
+
+.dt-slot:hover {
+  background: rgba(232, 227, 213, 0.1);
+  color: var(--ink-strong);
+}
+
+.dt-slot[data-chosen] {
+  background: rgba(232, 227, 213, 0.1);
+  color: var(--ink-strong);
+}
+
+.dt-slot:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(232, 227, 213, 0.24);
+}
+
 /* Colour
  *
  * The trigger keeps the old swatch's proportions exactly, because the row it
