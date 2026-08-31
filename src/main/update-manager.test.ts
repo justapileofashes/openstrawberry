@@ -3,13 +3,25 @@ import { UpdateManager } from "./update-manager.js";
 import type { UpdateEnvironment, UpdateState } from "../shared/updates.js";
 import type { UpdateTransport, UpdateTransportEvents } from "./update-transport.js";
 
-const OPEN: UpdateEnvironment = { packaged: true, releaseReady: true, channelEnabled: true };
+const OPEN: UpdateEnvironment = {
+  packaged: true,
+  releaseReady: true,
+  artifactsSigned: true,
+  channelEnabled: true
+};
 
-/** A build that is packaged but which the product refuses to update. */
+/**
+ * A build that is packaged but which the product refuses to update.
+ *
+ * The published one: a real release, a live channel, and installers nobody has
+ * signed. Every signal says go except the one that decides whether the code
+ * about to run is the code that was published.
+ */
 const SHIPPED: UpdateEnvironment = {
   packaged: true,
-  releaseReady: false,
-  channelEnabled: false
+  releaseReady: true,
+  artifactsSigned: false,
+  channelEnabled: true
 };
 
 let published: UpdateState[] = [];
@@ -68,7 +80,7 @@ describe("the shipped configuration", () => {
     const state = managerWith(SHIPPED).snapshot();
     if (state.status !== "disabled") throw new Error("expected disabled");
 
-    expect(state.blockers).toEqual(["not-release-ready", "channel-disabled"]);
+    expect(state.blockers).toEqual(["not-signed"]);
   });
 
   it("refuses every command", () => {
@@ -99,9 +111,19 @@ describe("a build that must not update", () => {
     expect(state.blockers).toEqual(["not-packaged"]);
   });
 
-  it("refuses an unsigned release even with the channel on", () => {
+  it("refuses when no release has been published", () => {
     const manager = managerWith({ ...OPEN, releaseReady: false });
     expect(manager.download().status).toBe("disabled");
+  });
+
+  it("refuses an unsigned artifact even with everything else on", () => {
+    // The one that matters most: this is the configuration a maintainer reaches
+    // by publishing a release before the signing credentials exist.
+    const manager = managerWith({ ...OPEN, artifactsSigned: false });
+
+    expect(manager.check().status).toBe("disabled");
+    expect(manager.download().status).toBe("disabled");
+    expect(manager.install().status).toBe("disabled");
   });
 
   it("refuses when only the channel is off", () => {

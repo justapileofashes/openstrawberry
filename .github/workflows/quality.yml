@@ -11,8 +11,25 @@ permissions:
 
 jobs:
   quality:
-    name: Install, type check, test, build
-    runs-on: ubuntu-latest
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      # One platform failing must not hide the others. A break that only shows
+      # on Windows is exactly the kind this matrix exists to catch, and a
+      # cancelled run would report it as "Linux passed".
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: Linux
+          # Added after a Windows-only defect survived a green suite: npm
+          # installs the local CLI providers as `.cmd` shims, and a shell-less
+          # spawn cannot start one. Every test injected its own spawn, so the
+          # only thing that would have caught it is running the suite here.
+          - os: windows-latest
+            name: Windows
+          - os: macos-latest
+            name: macOS
     steps:
       - uses: actions/checkout@v4
 

@@ -68,6 +68,37 @@ export const PLANNED_RELEASE_ARTIFACTS: Readonly<Record<ReleasePlatform, string>
 export const RELEASE_READY = true;
 
 /**
+ * Whether the artifacts this channel would fetch are signed.
+ *
+ * The fourth fact in the gate, and the one that was missing. The comment above
+ * already said that "there is a channel" and "its contents are vouched for" are
+ * separate facts and that conflating them is how an unsigned update ships while
+ * a boolean claims otherwise - but only the first of the two was ever consulted,
+ * so the second was documentation rather than a control. An update is the one
+ * feature that fetches code and runs it, and the whole of what stood between a
+ * published artifact and execution was a checksum in metadata served from the
+ * same place as the artifact.
+ *
+ * False until `docs/RELEASES.md`'s signing gate closes. Two platforms make the
+ * cost of leaving it true concrete: on Windows, `electron-updater` can only
+ * check a publisher name when there is a signature to read it from; on macOS,
+ * Squirrel.Mac cannot apply an unsigned update at all, so the channel there was
+ * offering a download that could never install.
+ */
+export const ARTIFACTS_SIGNED = false;
+
+/**
+ * Whether the channel may offer prereleases.
+ *
+ * False, and separate from the gate above rather than folded into it: these are
+ * different questions. The gate asks whether this build may update at all; this
+ * asks which releases count. It was hard-coded true at the one call site, which
+ * meant a stable channel silently included every alpha - and, with the gate
+ * open, that an unsigned prerelease was the *most likely* thing to be installed.
+ */
+export const ALLOW_PRERELEASE_UPDATES = false;
+
+/**
  * The update channel's own switch, mirroring `openstrawberryUpdateChannel` in
  * `package.json`.
  *

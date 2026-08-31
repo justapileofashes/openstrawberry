@@ -87,7 +87,9 @@ import {
   type BrowserSnapshot
 } from "../shared/browser.js";
 import {
+  ALLOW_PRERELEASE_UPDATES,
   APP_ID,
+  ARTIFACTS_SIGNED,
   PROFILE_PARTITION,
   RELEASE_READY,
   UPDATE_CHANNEL_ENABLED,
@@ -340,15 +342,17 @@ function requireWorkspaceStore(): WorkspaceStore {
 /**
  * The update runtime, created on first use.
  *
- * Its environment is three independent facts, assembled here where all three are
+ * Its environment is four independent facts, assembled here where all four are
  * actually known: whether this build is packaged, whether the product considers
- * itself release ready, and whether the channel is switched on.
+ * itself release ready, whether the artifacts it would fetch are signed, and
+ * whether the channel is switched on.
  */
 function requireUpdateManager(): UpdateManager {
   updateManager ??= new UpdateManager({
     environment: {
       packaged: app.isPackaged,
       releaseReady: RELEASE_READY,
+      artifactsSigned: ARTIFACTS_SIGNED,
       channelEnabled: UPDATE_CHANNEL_ENABLED
     },
     currentVersion: app.getVersion(),
@@ -365,14 +369,16 @@ function requireUpdateManager(): UpdateManager {
  * that must not update never loads `electron-updater` at all - the refusal is
  * not a branch inside the updater, it is the updater never existing.
  *
- * Prereleases are allowed deliberately: while the published artifacts are
- * prereleases, a channel that only accepted stable versions would find nothing
- * for as long as that is true, and report it as being up to date.
+ * Whether prereleases count is `ALLOW_PRERELEASE_UPDATES`, not a literal here.
+ * It was `true` at this call site, which made the alpha channel the default for
+ * everyone and, while the gate was open over unsigned artifacts, made an
+ * unsigned prerelease the most likely thing to be installed.
  */
 async function prepareUpdateTransport(): Promise<void> {
   const environment = {
     packaged: app.isPackaged,
     releaseReady: RELEASE_READY,
+    artifactsSigned: ARTIFACTS_SIGNED,
     channelEnabled: UPDATE_CHANNEL_ENABLED
   };
 
@@ -380,7 +386,7 @@ async function prepareUpdateTransport(): Promise<void> {
 
   try {
     updateTransport = await createElectronUpdaterTransport({
-      allowPrerelease: true,
+      allowPrerelease: ALLOW_PRERELEASE_UPDATES,
       log: (message) => console.warn(`[updates] ${message}`)
     });
   } catch (error) {

@@ -14,15 +14,22 @@ import {
   type UpdateEnvironment,
   type UpdateState
 } from "./updates.js";
+import {
+  ALLOW_PRERELEASE_UPDATES,
+  ARTIFACTS_SIGNED,
+  RELEASE_READY,
+  UPDATE_CHANNEL_ENABLED
+} from "./desktop-shell.js";
 
 const READY: UpdateEnvironment = {
   packaged: true,
   releaseReady: true,
+  artifactsSigned: true,
   channelEnabled: true
 };
 
 describe("the gate", () => {
-  it("allows the channel only when all three facts agree", () => {
+  it("allows the channel only when all four facts agree", () => {
     expect(isUpdateAllowed(READY)).toBe(true);
   });
 
@@ -31,7 +38,20 @@ describe("the gate", () => {
     // downloading-and-running-code on.
     expect(isUpdateAllowed({ ...READY, packaged: false })).toBe(false);
     expect(isUpdateAllowed({ ...READY, releaseReady: false })).toBe(false);
+    expect(isUpdateAllowed({ ...READY, artifactsSigned: false })).toBe(false);
     expect(isUpdateAllowed({ ...READY, channelEnabled: false })).toBe(false);
+  });
+
+  it("refuses an unsigned artifact even when everything else is ready", () => {
+    /*
+     * The case this fact exists for. A published channel over unsigned
+     * installers is the one configuration where every other signal says go: the
+     * build is packaged, the release exists, the channel is on, and the only
+     * thing standing between a downloaded file and executing it is a checksum
+     * served from the same place as the file.
+     */
+    expect(isUpdateAllowed({ ...READY, artifactsSigned: false })).toBe(false);
+    expect(updateBlockers({ ...READY, artifactsSigned: false })).toEqual(["not-signed"]);
   });
 
   it("reports every reason rather than the first", () => {
@@ -40,10 +60,16 @@ describe("the gate", () => {
     const blockers = updateBlockers({
       packaged: false,
       releaseReady: false,
+      artifactsSigned: false,
       channelEnabled: false
     });
 
-    expect(blockers).toEqual(["not-packaged", "not-release-ready", "channel-disabled"]);
+    expect(blockers).toEqual([
+      "not-packaged",
+      "not-release-ready",
+      "not-signed",
+      "channel-disabled"
+    ]);
   });
 
   it("reports nothing when the channel is allowed", () => {
@@ -55,6 +81,33 @@ describe("the gate", () => {
     // neither.
     expect(updateBlockers({ ...READY, packaged: false })).toEqual(["not-packaged"]);
     expect(updateBlockers({ ...READY, releaseReady: false })).toEqual(["not-release-ready"]);
+    expect(updateBlockers({ ...READY, artifactsSigned: false })).toEqual(["not-signed"]);
+  });
+});
+
+describe("what this build actually ships with", () => {
+  it("has the gate shut, because the published installers are unsigned", () => {
+    /*
+     * Asserted against the real constants rather than a fixture. The point of
+     * the fourth fact is that it is consulted, and a test that only exercised a
+     * hand-built environment would pass just as happily with it wired to
+     * nothing.
+     */
+    expect(ARTIFACTS_SIGNED).toBe(false);
+    expect(
+      isUpdateAllowed({
+        packaged: true,
+        releaseReady: RELEASE_READY,
+        artifactsSigned: ARTIFACTS_SIGNED,
+        channelEnabled: UPDATE_CHANNEL_ENABLED
+      })
+    ).toBe(false);
+  });
+
+  it("does not accept prereleases", () => {
+    // Hard-coded true at the one call site until now, which made the alpha
+    // channel everyone's channel.
+    expect(ALLOW_PRERELEASE_UPDATES).toBe(false);
   });
 });
 
@@ -78,12 +131,14 @@ describe("initialUpdateState", () => {
   });
 
   it("is disabled for this product today", () => {
-    // The shipped configuration: not release ready, channel off.
+    // The shipped configuration: a published channel over unsigned installers.
     const state = initialUpdateState(
-      { packaged: true, releaseReady: false, channelEnabled: false },
+      { packaged: true, releaseReady: true, artifactsSigned: false, channelEnabled: true },
       "0.1.0"
     );
     expect(state.status).toBe("disabled");
+    if (state.status !== "disabled") return;
+    expect(state.blockers).toEqual(["not-signed"]);
   });
 });
 

@@ -38,6 +38,7 @@ export const MAX_VERSION_LENGTH = 64;
 export const UPDATE_BLOCKERS = [
   "not-packaged",
   "not-release-ready",
+  "not-signed",
   "channel-disabled"
 ] as const;
 
@@ -84,8 +85,17 @@ export type UpdateState =
 export interface UpdateEnvironment {
   /** `app.isPackaged`. A development build never updates itself. */
   readonly packaged: boolean;
-  /** `RELEASE_READY`. False until signed artifacts and verified metadata exist. */
+  /** `RELEASE_READY`. False until published artifacts and metadata exist at all. */
   readonly releaseReady: boolean;
+  /**
+   * `ARTIFACTS_SIGNED`. False while the published installers are unsigned.
+   *
+   * Separate from `releaseReady` because they are separate facts: one is whether
+   * there is anything to fetch, the other is whether it is vouched for. An
+   * updater is the one feature that downloads code and runs it, so the second
+   * question has to be asked by the gate rather than only recorded in a comment.
+   */
+  readonly artifactsSigned: boolean;
   /** The channel's own switch, from `package.json`. */
   readonly channelEnabled: boolean;
 }
@@ -102,6 +112,7 @@ export function updateBlockers(environment: UpdateEnvironment): readonly UpdateB
 
   if (!environment.packaged) blockers.push("not-packaged");
   if (!environment.releaseReady) blockers.push("not-release-ready");
+  if (!environment.artifactsSigned) blockers.push("not-signed");
   if (!environment.channelEnabled) blockers.push("channel-disabled");
 
   return blockers;
@@ -110,7 +121,7 @@ export function updateBlockers(environment: UpdateEnvironment): readonly UpdateB
 /**
  * Whether the channel may operate at all.
  *
- * The conjunction is the safety property: three independent facts must agree,
+ * The conjunction is the safety property: four independent facts must agree,
  * so no single edit turns downloading-and-running-code on.
  */
 export function isUpdateAllowed(environment: UpdateEnvironment): boolean {

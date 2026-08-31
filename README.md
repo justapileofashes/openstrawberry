@@ -45,9 +45,9 @@ pnpm install --frozen-lockfile && pnpm package
 
 There is **no stable release**. The current published version is
 **v0.1.2-alpha.2**, an unsigned prerelease — see [Download](#download). The
-in-app updater is on and will offer you further unsigned prereleases; it never
-checks or installs without being asked. Nothing in this repository should be
-treated as production software.
+in-app updater is **off** while the installers are unsigned, and says so with the
+reason; update by downloading a new build from the releases page. Nothing in this
+repository should be treated as production software.
 
 | Area | State |
 |---|---|
@@ -59,7 +59,7 @@ treated as production software.
 | HTTP providers and local CLI adapters | Built. A configured agent sends prompts to a provider and can start an allowlisted local program — see [`docs/SECURITY.md`](docs/SECURITY.md) for what each is permitted |
 | Review-first orchestration | Built. A plan is reviewed and approved before any step runs |
 | Browser fundamentals (downloads, tracker blocking, reader mode, media controls, tab groups, workspaces, command palette) | Built |
-| Updater | On, against GitHub Releases, with a real `electron-updater` transport behind the gate. Checking, downloading, and installing are three explicit user actions — nothing happens on launch and nothing installs itself. It updates to *unsigned* prereleases, and macOS cannot apply an unsigned update at all; see [`docs/UPDATES.md`](docs/UPDATES.md) |
+| Updater | Built against GitHub Releases with a real `electron-updater` transport, and **gated shut**: the gate is a conjunction of four facts, and `ARTIFACTS_SIGNED` is false while the published installers are unsigned. An update is the one feature that fetches code and runs it, and a checksum served from the same place as the file is not a signature. Checking, downloading, and installing remain three explicit user actions for when it opens; see [`docs/UPDATES.md`](docs/UPDATES.md) |
 | Three-platform packaging | All five artifacts build and verify on their own runners. Neither the DMG nor the Linux packages have been launched on their platforms |
 | Signed releases | Pipeline complete and enforced by tooling; blocked on signing credentials |
 
