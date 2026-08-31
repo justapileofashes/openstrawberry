@@ -20,6 +20,7 @@ import type { BrowserSnapshot } from "../shared/browser.js";
 import { displayHostname } from "../shared/navigation.js";
 import { tabAccessibleName } from "./browser-chrome.js";
 import { Conversation } from "./Conversation.js";
+import { ConversationList } from "./ConversationList.js";
 import {
   canSubmitTask,
   defaultContextTabIds,
@@ -138,7 +139,7 @@ export function Launcher({
   );
 
   return (
-    <div className="lx">
+    <div className="lx" data-mode={inChat ? "chat" : "hero"}>
       {/*
         One stage, two modes. The composer below is rendered once and never
         moves in the markup - `data-mode` is what sends the hero away and docks
@@ -147,6 +148,25 @@ export function Launcher({
         pressed send the one they were typing in would be replaced by a
         different element holding the same text.
       */}
+      {/*
+        The conversation list, beside the transcript and only there. On the
+        launcher the recent band below the composer already does this job, and
+        in a narrower shape; two lists of the same runs on one screen would be
+        one too many.
+      */}
+      {inChat && snapshot.runs.length > 1 && (
+        <ConversationList
+          runs={snapshot.runs}
+          activeRunId={run?.id ?? null}
+          now={now}
+          onSelect={(runId) => {
+            void bridge.selectRun(runId);
+            setOpenedHere(true);
+          }}
+          onNew={() => setOpenedHere(false)}
+        />
+      )}
+
       <div className="lx-stage" data-mode={inChat ? "chat" : "hero"}>
         {inChat ? (
           <Conversation

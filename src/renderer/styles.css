@@ -1895,11 +1895,143 @@ input[type="radio"]:disabled:checked {
    the one thing carried across, so the send that starts a run and the send that
    follows it up are the same object in the same place.
    ========================================================= */
+/* In chat mode the page becomes a row: the list, then the transcript. */
+.lx[data-mode="chat"] {
+  display: flex;
+  align-items: stretch;
+  gap: var(--s-4);
+  min-height: 0;
+}
+
 .lx-stage[data-mode="chat"] {
   justify-content: flex-start;
   padding: 0 var(--s-6) var(--s-4);
   min-height: 0;
   height: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/*
+ * The conversation list.
+ *
+ * Bounded by the runtime rather than by this stylesheet - twenty runs are kept
+ * - so it scrolls without pretending to hold a history that does not exist.
+ */
+.cl {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: 232px;
+  min-height: 0;
+  padding: var(--s-4) 0 var(--s-4) var(--s-4);
+}
+
+.cl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  padding: 0 var(--s-2) var(--s-3) 9px;
+  flex: none;
+}
+
+.cl-title {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.cl-new {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border: 1px solid rgba(222, 232, 246, 0.1);
+  border-radius: var(--r-xs);
+  background: rgba(222, 232, 246, 0.04);
+  color: var(--ink-muted);
+  cursor: pointer;
+  transition:
+    color var(--d-fast) var(--ease),
+    border-color var(--d-fast) var(--ease);
+}
+
+.cl-new:hover {
+  color: var(--ink-strong);
+  border-color: rgba(232, 227, 213, 0.24);
+}
+
+.cl-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.cl-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: var(--s-3);
+}
+
+.cl-day {
+  padding: var(--s-2) 9px 6px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink-quiet);
+}
+
+.cl-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: var(--s-2) 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--d-fast) var(--ease),
+    border-color var(--d-fast) var(--ease);
+}
+
+.cl-row:hover {
+  background: rgba(232, 227, 213, 0.06);
+}
+
+.cl-row[data-active] {
+  border-color: rgba(232, 227, 213, 0.18);
+  background: rgba(232, 227, 213, 0.07);
+}
+
+/*
+ * One line, clipped by the column rather than by a slice in the component - a
+ * wider pane then shows more of the task instead of the same cut string.
+ */
+.cl-task {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ink-muted);
+}
+
+.cl-row[data-active] .cl-task {
+  color: var(--ink-strong);
+}
+
+.cl-meta {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--ink-quiet);
 }
 
 /* The composer stops floating and becomes the foot of the column. */

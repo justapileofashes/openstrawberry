@@ -200,6 +200,50 @@ export function turnsFrom(run: AgentRunState | null): readonly ConversationTurn[
   return turns;
 }
 
+/** A day's worth of conversations, for the list beside the transcript. */
+export interface RunGroup {
+  readonly label: string;
+  readonly runs: readonly AgentRunState[];
+}
+
+/**
+ * Group runs by the day they started, newest first.
+ *
+ * Days are compared on the local calendar rather than by subtracting
+ * milliseconds. "Yesterday" means the calendar day before this one, so a run at
+ * eleven last night is yesterday's at nine this morning - where a 24-hour
+ * window would still be calling it today.
+ */
+export function groupRunsByDay(
+  runs: readonly AgentRunState[],
+  now: number = Date.now()
+): readonly RunGroup[] {
+  const startOfDay = (at: number): number => {
+    const date = new Date(at);
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  };
+
+  const today = startOfDay(now);
+  const yesterday = startOfDay(today - 1);
+
+  const groups: RunGroup[] = [];
+  const push = (label: string, run: AgentRunState): void => {
+    const existing = groups.find((group) => group.label === label);
+    if (existing === undefined) groups.push({ label, runs: [run] });
+    else (existing.runs as AgentRunState[]).push(run);
+  };
+
+  // Newest first: the run someone wants is almost always the last one.
+  for (const run of [...runs].sort((a, b) => b.startedAt - a.startedAt)) {
+    const day = startOfDay(run.startedAt);
+    if (day >= today) push("Today", run);
+    else if (day >= yesterday) push("Yesterday", run);
+    else push("Earlier", run);
+  }
+
+  return groups;
+}
+
 /**
  * One line saying where the run got to, for the strip under the transcript.
  *

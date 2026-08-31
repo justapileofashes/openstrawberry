@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { AgentRunState, AgentStep, AgentStepKind } from "../shared/agents.js";
-import { isAdvancing, outcomeLine, turnsFrom } from "./conversation-turns.js";
+import { groupRunsByDay, isAdvancing, outcomeLine, turnsFrom } from "./conversation-turns.js";
 
 let sequence = 0;
 
@@ -169,6 +169,66 @@ describe("isAdvancing", () => {
   it("is false while awaiting approval, which is waiting on a person", () => {
     // A caret here would claim the agent is still writing when it is blocked.
     expect(isAdvancing("awaiting-approval")).toBe(false);
+  });
+});
+
+describe("groupRunsByDay", () => {
+  const at = (year: number, month: number, day: number, hour = 12): number =>
+    new Date(year, month - 1, day, hour).getTime();
+
+  const now = at(2026, 8, 31, 9);
+
+  it("groups by the local calendar, not by a 24-hour window", () => {
+    // Eleven last night is yesterday at nine this morning. Subtracting
+    // milliseconds would still be calling it today.
+    const groups = groupRunsByDay(
+      [
+        run({ id: "a", startedAt: at(2026, 8, 31, 8) }),
+        run({ id: "b", startedAt: at(2026, 8, 30, 23) })
+      ],
+      now
+    );
+    expect(groups.map((group) => group.label)).toEqual(["Today", "Yesterday"]);
+  });
+
+  it("puts anything older in one bucket", () => {
+    const groups = groupRunsByDay(
+      [
+        run({ id: "a", startedAt: at(2026, 8, 20) }),
+        run({ id: "b", startedAt: at(2025, 1, 1) })
+      ],
+      now
+    );
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.label).toBe("Earlier");
+    expect(groups[0]?.runs).toHaveLength(2);
+  });
+
+  it("orders newest first, within a group and across them", () => {
+    const groups = groupRunsByDay(
+      [
+        run({ id: "old", startedAt: at(2026, 8, 20) }),
+        run({ id: "early-today", startedAt: at(2026, 8, 31, 6) }),
+        run({ id: "late-today", startedAt: at(2026, 8, 31, 8) })
+      ],
+      now
+    );
+    expect(groups[0]?.label).toBe("Today");
+    expect(groups[0]?.runs.map((entry) => entry.id)).toEqual(["late-today", "early-today"]);
+    expect(groups.at(-1)?.label).toBe("Earlier");
+  });
+
+  it("answers empty for no runs, so the list can hide itself", () => {
+    expect(groupRunsByDay([], now)).toEqual([]);
+  });
+
+  it("does not mutate the array it was given", () => {
+    const runs = [
+      run({ id: "a", startedAt: at(2026, 8, 20) }),
+      run({ id: "b", startedAt: at(2026, 8, 31) })
+    ];
+    groupRunsByDay(runs, now);
+    expect(runs.map((entry) => entry.id)).toEqual(["a", "b"]);
   });
 });
 

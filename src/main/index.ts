@@ -1576,6 +1576,14 @@ function registerIpcHandlers(): void {
     (payload) => requireAgentManager().selectCompanion(payload)
   );
 
+  /*
+   * Choosing which past run is on screen. A read: it moves the transcript and
+   * starts nothing, and the manager refuses an id it does not already hold.
+   */
+  registerTrustedHandler(IPC_CHANNELS.agentSelectRun, parseRunIdPayload, (payload) =>
+    requireAgentManager().selectRun(payload)
+  );
+
   registerTrustedHandler(
     IPC_CHANNELS.agentSetOrchestrator,
     parseSetOrchestratorPayload,

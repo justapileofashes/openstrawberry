@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Owns agent runs in the trusted process.
  *
  * The shape deliberately mirrors `BrowserManager`: an options object carrying a
@@ -44,6 +44,7 @@ import {
   type ApprovalRequest,
   type CompanionDraftPayload,
   type CompanionIdPayload,
+  type RunIdPayload,
   type CredentialScopePayload,
   type ProviderTestPayload,
   type ResolveApprovalPayload,
@@ -686,6 +687,25 @@ export class AgentManager {
     }
 
     this.activeCompanionId = payload.companionId;
+    return this.emit();
+  }
+
+  /**
+   * Point the chrome at a run it already has.
+   *
+   * The only thing this changes is which run `visibleRun` resolves to, so a
+   * finished transcript can be read again. It starts nothing, cancels nothing,
+   * and cannot reach a run this manager is not already holding - an unknown id
+   * leaves the selection exactly where it was rather than clearing it, because
+   * a renderer asking for something that no longer exists should not cost the
+   * person the run they were reading.
+   */
+  public selectRun(payload: RunIdPayload): AgentSnapshot {
+    if (!this.runs.some((run) => run.id === payload.runId)) {
+      return this.snapshot();
+    }
+
+    this.activeRunId = payload.runId;
     return this.emit();
   }
 

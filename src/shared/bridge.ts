@@ -75,6 +75,7 @@ export const IPC_CHANNELS = {
   agentSnapshot: "agent:snapshot",
   agentStartRun: "agent:start-run",
   agentCancelRun: "agent:cancel-run",
+  agentSelectRun: "agent:select-run",
   agentResolveApproval: "agent:resolve-approval",
   agentListSkills: "agent:list-skills",
   agentConfig: "agent:config",
@@ -306,6 +307,14 @@ export interface AgentBridge {
     tabIds: readonly string[]
   ) => Promise<AgentSnapshot>;
   readonly cancelRun: (runId: string) => Promise<AgentSnapshot>;
+  /**
+   * Show a past run again.
+   *
+   * A read, not a resumption: it moves which transcript is on screen and
+   * starts nothing. An id the trusted process does not hold leaves the
+   * selection where it was.
+   */
+  readonly selectRun: (runId: string) => Promise<AgentSnapshot>;
   readonly resolveApproval: (
     approvalId: string,
     decision: ApprovalDecision

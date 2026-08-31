@@ -99,6 +99,7 @@ const CHANNEL: Channels = {
   agentSnapshot: "agent:snapshot",
   agentStartRun: "agent:start-run",
   agentCancelRun: "agent:cancel-run",
+  agentSelectRun: "agent:select-run",
   agentResolveApproval: "agent:resolve-approval",
   agentListSkills: "agent:list-skills",
   agentConfig: "agent:config",
@@ -286,6 +287,7 @@ const api: OpenStrawberryBridge = {
     startRun: async (companionId: string, task: string, tabIds: readonly string[]) =>
       agentCall(CHANNEL.agentStartRun, { companionId, task, tabIds }),
     cancelRun: async (runId: string) => agentCall(CHANNEL.agentCancelRun, { runId }),
+    selectRun: async (runId: string) => agentCall(CHANNEL.agentSelectRun, { runId }),
     resolveApproval: async (approvalId: string, decision: ApprovalDecision) =>
       agentCall(CHANNEL.agentResolveApproval, { approvalId, decision }),
     listSkills: async (): Promise<readonly AgentSkillSummary[]> =>
