@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { X } from "lucide-react";
+import { ColorField } from "./ColorField.js";
 import { useFocusTrap } from "./focus-trap.js";
 import {
   DEFAULT_APPEARANCE,
@@ -166,16 +167,12 @@ export function SettingsPanel({
           label="Colour"
           hint="Defaults to a near-white specular tone."
           control={
-            <span className="swatch-field">
-              <input
-                type="color"
-                value={settings.shineColor}
-                disabled={!settings.shineEnabled}
-                aria-label="Shine colour"
-                onChange={(event) => patch({ shineColor: event.target.value })}
-              />
-              <code>{settings.shineColor}</code>
-            </span>
+            <ColorField
+              value={settings.shineColor}
+              disabled={!settings.shineEnabled}
+              label="Shine colour"
+              onChange={(shineColor) => patch({ shineColor })}
+            />
           }
         />
 

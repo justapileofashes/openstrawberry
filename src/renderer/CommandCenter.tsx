@@ -63,6 +63,7 @@ import {
   type TestState,
   type TuningDraft
 } from "./command-center.js";
+import { SelectField } from "./SelectField.js";
 
 /** What the editor is currently for: a new agent, an existing one, or nothing. */
 type Editing = { readonly mode: "create" } | { readonly mode: "edit"; readonly id: string };
@@ -289,13 +290,17 @@ function ProviderDialog({
         <div className="cc-dialog-body">
           <div className="cc-pair">
             <Field label="Provider Type" required>
-              <select
-                className="cc-select"
+              <SelectField
+                label="Provider type"
                 value={draft.provider ?? ""}
-                aria-label="Provider type"
-                onChange={(event) => {
-                  const next =
-                    event.target.value === "" ? null : (event.target.value as ProviderId);
+                options={[
+                  ...(subject.inheritLabel !== null
+                    ? [{ value: "", label: subject.inheritLabel }]
+                    : []),
+                  ...PROVIDERS.map((entry) => ({ value: entry.id as string, label: entry.label }))
+                ]}
+                onChange={(value) => {
+                  const next = value === "" ? null : (value as ProviderId);
                   /*
                    * A model, an endpoint, a program, and a context window all
                    * belong to the provider they were chosen for. Carrying any of
@@ -311,16 +316,7 @@ function ProviderDialog({
                     tuning: tuningDraftFor(next)
                   });
                 }}
-              >
-                {subject.inheritLabel !== null && (
-                  <option value="">{subject.inheritLabel}</option>
-                )}
-                {PROVIDERS.map((entry) => (
-                  <option key={entry.id} value={entry.id}>
-                    {entry.label}
-                  </option>
-                ))}
-              </select>
+              />
             </Field>
 
             <Field label="Provider Name">

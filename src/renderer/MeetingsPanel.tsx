@@ -36,6 +36,7 @@ import {
   type UpdateDraftPayload
 } from "../shared/meetings.js";
 import type { AgentCompanion, AgentConfigStatus } from "../shared/agents.js";
+import { SelectField } from "./SelectField.js";
 
 /**
  * Everything the panel can ask the trusted process to do.
@@ -344,20 +345,15 @@ function ActionCard({
 
       {canDraft(item) && (
         <div className="mt-draft-new">
-          <label className="mt-field">
+          <div className="mt-field">
             <span>Draft</span>
-            <select
+            <SelectField
+              label="Draft kind"
               value={draftKind}
-              aria-label="Draft kind"
-              onChange={(event) => setDraftKind(event.target.value as DraftKind)}
-            >
-              {DRAFT_KINDS.map((kind) => (
-                <option key={kind} value={kind}>
-                  {draftLabel(kind)}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={DRAFT_KINDS.map((kind) => ({ value: kind, label: draftLabel(kind) }))}
+              onChange={(kind) => setDraftKind(kind)}
+            />
+          </div>
 
           <button
             type="button"
@@ -675,20 +671,18 @@ export function MeetingsPanel({
             </div>
 
             <div className="mt-run">
-              <label className="mt-field">
+              <div className="mt-field">
                 <span>Companion</span>
-                <select
+                <SelectField
+                  label="Companion"
                   value={chosenCompanion ?? ""}
-                  aria-label="Companion"
-                  onChange={(event) => setCompanionId(event.target.value)}
-                >
-                  {companions.map((companion) => (
-                    <option key={companion.id} value={companion.id}>
-                      {companion.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  options={companions.map((companion) => ({
+                    value: companion.id,
+                    label: companion.name
+                  }))}
+                  onChange={(id) => setCompanionId(id)}
+                />
+              </div>
 
               {busy ? (
                 <button

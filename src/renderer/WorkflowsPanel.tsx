@@ -17,6 +17,7 @@ import {
 } from "./workflow-chrome.js";
 import type { WorkflowSnapshot } from "../shared/workflow-runs.js";
 import type { WorkflowDraft } from "../shared/workflows.js";
+import { SelectField } from "./SelectField.js";
 
 const WEEKDAYS: readonly string[] = [
   "Sunday",
@@ -88,16 +89,20 @@ function NewWorkflow({
         somewhere else.
       </p>
 
-      <label className="wf-field">
+      {/* A div rather than a label: the control is a button, and a button
+          inside a label is two things competing for the same click. */}
+      <div className="wf-field">
         <span>What it does</span>
-        <select
+        <SelectField
+          label="What it does"
           value={form.shape}
-          onChange={(event) => patch({ shape: event.target.value === "read" ? "read" : "extract" })}
-        >
-          <option value="extract">Collect rows into a file</option>
-          <option value="read">Read the page</option>
-        </select>
-      </label>
+          options={[
+            { value: "extract", label: "Collect rows into a file" },
+            { value: "read", label: "Read the page" }
+          ]}
+          onChange={(shape) => patch({ shape })}
+        />
+      </div>
 
       {form.shape === "extract" && (
         <label className="wf-field">
@@ -122,19 +127,15 @@ function NewWorkflow({
 
       {form.weekly && (
         <div className="wf-schedule">
-          <label className="wf-field">
+          <div className="wf-field">
             <span>Day</span>
-            <select
+            <SelectField
+              label="Day"
               value={String(form.weekday)}
-              onChange={(event) => patch({ weekday: Number(event.target.value) })}
-            >
-              {WEEKDAYS.map((day, index) => (
-                <option key={day} value={String(index)}>
-                  {day}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={WEEKDAYS.map((day, index) => ({ value: String(index), label: day }))}
+              onChange={(weekday) => patch({ weekday: Number(weekday) })}
+            />
+          </div>
 
           <label className="wf-field">
             <span>Time</span>

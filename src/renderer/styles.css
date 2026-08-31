@@ -1793,33 +1793,442 @@ input[type="range"]:disabled {
   cursor: default;
 }
 
-/* Colour */
-.swatch-field {
+/* Tick and dot
+ *
+ * `accent-color` tints a platform checkbox and leaves everything that makes it
+ * a platform checkbox: square corners on Windows, the system's own tick, and a
+ * focus ring drawn by the OS rather than by the ring every other control here
+ * uses. So the box is drawn instead - `appearance: none` and a background-image
+ * mark, which keeps the element a real `input` for the label, the form, and the
+ * screen reader while owning every pixel of it.
+ *
+ * The mark is an inline SVG data URI rather than a pseudo-element because
+ * `::before` on a replaced element is not rendered consistently, and a
+ * background-image can cross-fade on `--d-fast` where a pseudo-element cannot.
+ */
+input[type="checkbox"],
+input[type="radio"] {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  margin: 0;
+  border: 1px solid rgba(222, 232, 246, 0.14);
+  background-color: rgba(222, 232, 246, 0.04);
+  background-position: center;
+  background-repeat: no-repeat;
+  cursor: pointer;
+  transition:
+    background-color var(--d-fast) var(--ease),
+    border-color var(--d-fast) var(--ease),
+    box-shadow var(--d-fast) var(--ease);
+}
+
+input[type="checkbox"] {
+  border-radius: var(--r-xs);
+}
+
+input[type="radio"] {
+  border-radius: 999px;
+}
+
+input[type="checkbox"]:hover:not(:disabled),
+input[type="radio"]:hover:not(:disabled) {
+  border-color: rgba(232, 227, 213, 0.32);
+}
+
+input[type="checkbox"]:checked,
+input[type="checkbox"]:indeterminate,
+input[type="radio"]:checked {
+  border-color: rgba(232, 227, 213, 0.45);
+}
+
+input[type="checkbox"]:checked,
+input[type="checkbox"]:indeterminate {
+  background-color: rgba(232, 227, 213, 0.85);
+}
+
+/* The tick is stroked in --bg, not black: the fill it sits on is a warm near
+   white, and a pure black mark on it reads as a hole rather than as ink. */
+input[type="checkbox"]:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230e0d0c' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6L9 17l-5-5'/%3E%3C/svg%3E");
+  background-size: 10px 10px;
+}
+
+input[type="checkbox"]:indeterminate {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230e0d0c' stroke-width='3.2' stroke-linecap='round'%3E%3Cpath d='M5 12h14'/%3E%3C/svg%3E");
+  background-size: 10px 10px;
+}
+
+input[type="radio"]:checked {
+  background-image: radial-gradient(circle, var(--accent) 0 3px, transparent 3px);
+}
+
+input[type="checkbox"]:focus-visible,
+input[type="radio"]:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(232, 227, 213, 0.14);
+}
+
+input[type="checkbox"]:disabled,
+input[type="radio"]:disabled {
+  border-color: rgba(222, 232, 246, 0.08);
+  background-color: rgba(222, 232, 246, 0.02);
+  cursor: default;
+}
+
+input[type="checkbox"]:disabled:checked,
+input[type="radio"]:disabled:checked {
+  opacity: 0.34;
+}
+
+/* Select
+ *
+ * The trigger holds the geometry the styled `select` already had, so a field
+ * swapped over to this control does not move on the page. What is new is the
+ * list, which is drawn here rather than by the platform.
+ */
+.sel-host {
+  position: relative;
+  min-width: 0;
+}
+
+.sel-trigger {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: var(--s-2);
+  width: 100%;
+  padding: 6px var(--s-3);
+  border: 1px solid rgba(222, 232, 246, 0.1);
+  border-radius: var(--r-xs);
+  background: rgba(8, 9, 12, 0.6);
+  color: var(--ink-strong);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--d-fast) var(--ease);
+}
+
+.sel-trigger:hover:not(:disabled),
+.sel-trigger[aria-expanded="true"] {
+  border-color: rgba(232, 227, 213, 0.26);
+}
+
+.sel-trigger:focus-visible {
+  outline: none;
+  border-color: rgba(232, 227, 213, 0.26);
+  box-shadow: 0 0 0 3px rgba(232, 227, 213, 0.06);
+}
+
+.sel-trigger:disabled {
+  opacity: 0.34;
+  cursor: default;
+}
+
+.sel-trigger svg {
+  flex: none;
+  color: var(--ink-muted);
+}
+
+.sel-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sel-list {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + var(--s-1));
+  z-index: 40;
+  max-height: 208px;
+  overflow-y: auto;
+  padding: var(--s-1);
+  border-radius: var(--r-md);
+  animation: pop-in var(--d-base) var(--ease) both;
+  transform-origin: top center;
+}
+
+/* Flipped when the field is near the bottom of the window. A drawn list cannot
+   leave the frame the way the platform's popup could. */
+.sel-list[data-above] {
+  top: auto;
+  bottom: calc(100% + var(--s-1));
+  transform-origin: bottom center;
+}
+
+.sel-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  padding: 7px var(--s-2) 7px 9px;
+  border-radius: var(--r-sm);
+  color: var(--ink-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.sel-option svg {
+  flex: none;
+  color: var(--accent);
+}
+
+/*
+ * One highlight, driven by the keyboard and by hover alike. A separate hover
+ * style would let two rows look current at once while the arrows are in use.
+ */
+.sel-option[data-active] {
+  background: rgba(232, 227, 213, 0.1);
+  color: var(--ink-strong);
+}
+
+/* Colour
+ *
+ * The trigger keeps the old swatch's proportions exactly, because the row it
+ * sits in was already right. What changed is what opens: a popover in this
+ * window rather than the platform's colour dialog.
+ */
+.cp-host {
+  position: relative;
+  display: flex;
   justify-content: flex-end;
 }
 
-.swatch-field input[type="color"] {
-  width: 30px;
-  height: 24px;
+.cp-trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
   padding: 0;
-  border: 1px solid rgba(222, 232, 246, 0.14);
-  border-radius: var(--r-xs);
+  border: 0;
   background: transparent;
   cursor: pointer;
 }
 
-.swatch-field code {
+.cp-trigger:disabled {
+  opacity: 0.34;
+  cursor: default;
+}
+
+.cp-trigger code {
   font-family: var(--font-mono);
   font-size: 10.5px;
   color: var(--ink-faint);
 }
 
-.swatch-field input[type="color"]:disabled {
-  opacity: 0.34;
-  cursor: default;
+.cp-swatch {
+  width: 30px;
+  height: 24px;
+  border: 1px solid rgba(222, 232, 246, 0.14);
+  border-radius: var(--r-xs);
+  box-shadow: inset 0 1px 0 rgba(238, 245, 255, 0.16);
+}
+
+.cp-swatch-lg {
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
+
+.cp-trigger:focus-visible {
+  outline: none;
+}
+
+.cp-trigger:focus-visible .cp-swatch {
+  box-shadow:
+    inset 0 1px 0 rgba(238, 245, 255, 0.16),
+    0 0 0 3px rgba(232, 227, 213, 0.14);
+}
+
+/*
+ * Right-anchored: the control sits at the end of a settings row, and a popover
+ * hung from its left edge would leave the panel.
+ */
+.cp-pop {
+  position: absolute;
+  top: calc(100% + var(--s-2));
+  right: 0;
+  z-index: 40;
+  width: 260px;
+  padding: var(--s-3);
+  border-radius: var(--r-lg);
+  animation: pop-in var(--d-base) var(--ease) both;
+  transform-origin: top right;
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/*
+ * Saturation across, brightness down, over a fully saturated hue. The two
+ * gradients are separate elements rather than one stacked background so the
+ * hue underneath can change without rebuilding them.
+ */
+.cp-field {
+  position: relative;
+  height: 148px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--glass-border);
+  overflow: hidden;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.cp-field-white,
+.cp-field-black {
+  position: absolute;
+  inset: 0;
+}
+
+.cp-field-white {
+  background: linear-gradient(to right, #ffffff, rgba(255, 255, 255, 0));
+}
+
+.cp-field-black {
+  background: linear-gradient(to top, #000000, rgba(0, 0, 0, 0));
+}
+
+.cp-field-dot {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 999px;
+  border: 2px solid var(--ink-strong);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.55),
+    var(--shadow-sm);
+  pointer-events: none;
+}
+
+.cp-field:focus-visible {
+  outline: none;
+  border-color: rgba(232, 227, 213, 0.32);
+  box-shadow: 0 0 0 3px rgba(232, 227, 213, 0.14);
+}
+
+/* The hue slider is the app's range control with its track repainted. */
+.cp-hue {
+  margin-top: var(--s-3);
+}
+
+.cp-hue::-webkit-slider-runnable-track {
+  background: linear-gradient(
+    to right,
+    #ff0000,
+    #ffff00,
+    #00ff00,
+    #00ffff,
+    #0000ff,
+    #ff00ff,
+    #ff0000
+  );
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+.cp-hue::-webkit-slider-thumb {
+  background: var(--ink-strong);
+}
+
+.cp-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+}
+
+.cp-hex {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 var(--s-3);
+  border: 1px solid rgba(222, 232, 246, 0.1);
+  border-radius: var(--r-xs);
+  background: rgba(8, 9, 12, 0.6);
+  color: var(--ink-strong);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  outline: none;
+  transition: border-color var(--d-fast) var(--ease);
+}
+
+.cp-hex:focus {
+  border-color: rgba(232, 227, 213, 0.26);
+}
+
+.cp-drop {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border: 1px solid rgba(222, 232, 246, 0.1);
+  border-radius: var(--r-xs);
+  background: rgba(222, 232, 246, 0.04);
+  color: var(--ink-muted);
+  cursor: pointer;
+  transition:
+    color var(--d-fast) var(--ease),
+    border-color var(--d-fast) var(--ease);
+}
+
+.cp-drop:hover {
+  color: var(--ink-strong);
+  border-color: rgba(232, 227, 213, 0.24);
+}
+
+.cp-tones {
+  margin-top: var(--s-4);
+  padding-top: var(--s-3);
+  border-top: 1px solid rgba(222, 232, 246, 0.075);
+}
+
+.cp-tones-head {
+  display: block;
+  margin-bottom: var(--s-2);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.cp-tones-row {
+  display: flex;
+  gap: var(--s-2);
+}
+
+.cp-tone {
+  width: 30px;
+  height: 24px;
+  flex: none;
+  border: 1px solid rgba(222, 232, 246, 0.12);
+  border-radius: var(--r-xs);
+  cursor: pointer;
+  transition: box-shadow var(--d-fast) var(--ease);
+}
+
+.cp-tone:hover,
+.cp-tone:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(232, 227, 213, 0.14);
+}
+
+.cp-tone[data-active] {
+  border-color: rgba(232, 227, 213, 0.45);
+  box-shadow: 0 0 0 2px rgba(232, 227, 213, 0.14);
 }
 
 /* =========================================================
@@ -2418,8 +2827,7 @@ input[type="range"]:disabled {
   color: var(--ink-faint);
 }
 
-.cc-input,
-.cc-select {
+.cc-input {
   width: 100%;
   padding: 6px var(--s-3);
   border: 1px solid rgba(222, 232, 246, 0.1);
@@ -2431,8 +2839,7 @@ input[type="range"]:disabled {
   transition: border-color var(--d-fast) var(--ease);
 }
 
-.cc-input:focus,
-.cc-select:focus {
+.cc-input:focus {
   outline: none;
   border-color: rgba(222, 232, 246, 0.24);
 }
@@ -2447,8 +2854,7 @@ input[type="range"]:disabled {
  * reads as a setting this provider does not have — which is the true statement.
  * The same fade the buttons use, so "unavailable" looks like one thing.
  */
-.cc-input:disabled,
-.cc-select:disabled {
+.cc-input:disabled {
   opacity: 0.4;
   cursor: default;
 }
@@ -2459,15 +2865,8 @@ input[type="range"]:disabled {
  */
 .cc-field:has(> .cc-input:disabled) .cc-field-label,
 .cc-field:has(> .cc-input:disabled) .cc-field-hint,
-.cc-field:has(> .cc-select:disabled) .cc-field-label,
 .cc-check:has(input:disabled) {
   opacity: 0.4;
-}
-
-/* The native menu is drawn by the OS, so it needs a background of its own. */
-.cc-select option {
-  background: #101216;
-  color: var(--ink-strong);
 }
 
 .cc-actions {
@@ -2777,10 +3176,10 @@ input[type="range"]:disabled {
   color: var(--ink-strong);
 }
 
+/* Size and mark now come from the drawn control above; this only keeps the
+   box from stretching in the flex row. */
 .cc-check input {
-  width: 14px;
-  height: 14px;
-  accent-color: var(--accent);
+  flex: none;
 }
 
 /* Tied to the checkbox above it, so it loses the grid gap between them. */
@@ -4343,19 +4742,14 @@ input[type="range"]:disabled {
 }
 
 .wf-field > input,
-.wf-field > select {
-  width: 100%;
+/* The drawn select takes the metrics the native one had here, so swapping the
+   control did not move the field on the page. */
+.wf-field > .sel-host > .sel-trigger {
   padding: var(--s-2) var(--s-3);
-  border: 1px solid rgba(222, 232, 246, 0.1);
-  border-radius: var(--r-xs);
-  background: rgba(8, 9, 12, 0.6);
-  color: var(--ink-strong);
-  font: inherit;
   font-size: 13px;
 }
 
-.wf-field > input:focus-visible,
-.wf-field > select:focus-visible {
+.wf-field > input:focus-visible {
   outline: none;
   border-color: rgba(222, 232, 246, 0.24);
 }
@@ -4579,7 +4973,6 @@ input[type="range"]:disabled {
 }
 
 .mt-field input,
-.mt-field select,
 .mt-field textarea,
 .mt-card-title,
 .mt-draft-body {
@@ -4594,6 +4987,15 @@ input[type="range"]:disabled {
   line-height: 1.5;
 }
 
+/* Meetings fields sit a little larger than the default trigger; the drawn
+   control follows the panel rather than the other way round. */
+.mt-field > .sel-host > .sel-trigger {
+  padding: var(--s-2);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  font-size: 12.5px;
+}
+
 .mt-field textarea,
 .mt-draft-body {
   resize: vertical;
@@ -4601,7 +5003,6 @@ input[type="range"]:disabled {
 }
 
 .mt-field input:focus-visible,
-.mt-field select:focus-visible,
 .mt-field textarea:focus-visible,
 .mt-card-title:focus-visible,
 .mt-draft-body:focus-visible {
