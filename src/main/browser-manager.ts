@@ -82,6 +82,19 @@ export interface BrowserManagerOptions {
   readonly profile: Session;
   readonly sessionFilePath: string;
   readonly publish: (snapshot: BrowserSnapshot) => void;
+  /**
+   * A right-click inside a page.
+   *
+   * The manager reports it rather than acting on it: what a menu should contain
+   * and where it should be drawn are not this class's concerns, and the window
+   * that draws it belongs to the launcher. Left undefined - as it is in every
+   * test - a right-click does nothing at all, which is what it did before this
+   * existed.
+   */
+  readonly onContextMenu?: (request: {
+    readonly tabId: string;
+    readonly params: Electron.ContextMenuParams;
+  }) => void;
 }
 
 export class BrowserManager {
@@ -89,6 +102,7 @@ export class BrowserManager {
   private readonly profile: Session;
   private readonly sessionFilePath: string;
   private readonly publish: (snapshot: BrowserSnapshot) => void;
+  private readonly onContextMenu: BrowserManagerOptions["onContextMenu"];
 
   private readonly tabs = new Map<string, TabRuntime>();
   private readonly attachedTabIds = new Set<string>();
@@ -119,6 +133,7 @@ export class BrowserManager {
     this.profile = options.profile;
     this.sessionFilePath = options.sessionFilePath;
     this.publish = options.publish;
+    this.onContextMenu = options.onContextMenu;
     this.favicons = new FaviconResolver(options.profile);
   }
 
@@ -364,6 +379,24 @@ export class BrowserManager {
     return this.snapshot();
   }
 
+  /**
+   * Open a search for some text in a new tab.
+   *
+   * The search template lives in this class and is deliberately not readable
+   * from outside it, so a caller that wants to search asks for a search rather
+   * than resolving a template itself. That keeps one answer to "where does a
+   * non-URL address go", which is the property `navigate` already relies on.
+   *
+   * Text that normalises to an address is navigated to as one - the same rule
+   * the address bar follows, so pasting a URL and selecting a URL behave alike.
+   */
+  public searchInNewTab(text: string): BrowserSnapshot {
+    const decision = normalizeAddressInput(text, this.searchTemplate);
+    if (decision.kind === "rejected") return this.snapshot();
+
+    return this.createTab(this.activePaneId, decision.url, { activate: true });
+  }
+
   public goBack(tabId: string): BrowserSnapshot {
     const contents = this.contentsFor(tabId);
     if (contents?.navigationHistory.canGoBack() === true) contents.navigationHistory.goBack();
@@ -556,6 +589,23 @@ export class BrowserManager {
    * to click in such a tab has to be refused rather than have its click land at
    * the origin, and this is the question that tells the two apart.
    */
+  /**
+   * Where a tab's view starts inside the window's content area.
+   *
+   * A guest reports a click in its own coordinates, and anything drawn against
+   * that click - the context menu - needs it on screen. This is the offset in
+   * between. Null when the tab is not on screen at all, in which case there is
+   * nothing to place.
+   */
+  public viewportOriginFor(tabId: string): { x: number; y: number } | null {
+    const tab = this.tabs.get(tabId);
+    if (tab === undefined) return null;
+    if (!this.attachedTabIds.has(tabId)) return null;
+
+    const { x, y } = this.panes[tab.state.paneId].viewport;
+    return { x, y };
+  }
+
   public drawnViewportFor(tabId: string): { width: number; height: number } | null {
     const tab = this.tabs.get(tabId);
     if (tab === undefined) return null;
@@ -642,6 +692,15 @@ export class BrowserManager {
     contents.on("did-navigate-in-page", navigated);
     contents.on("page-title-updated", refresh);
     contents.on("audio-state-changed", refresh);
+
+    /*
+     * The right-click. Reported with the tab it happened in, because every
+     * action a menu can offer needs to know which page it is acting on - and the
+     * page under the cursor is not always the active one when a split is open.
+     */
+    contents.on("context-menu", (_event, params) => {
+      this.onContextMenu?.({ tabId, params });
+    });
 
     contents.on("page-favicon-updated", (_event, favicons) => {
       const declared = favicons.find((candidate) => isSafeFaviconUrl(candidate)) ?? null;

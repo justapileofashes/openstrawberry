@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="%CONTENT_SECURITY_POLICY%" />
+    <title>OpenStrawberry</title>
+  </head>
+  <!--
+    The window is exactly the size of the menu, so unlike the bubble there is no
+    surrounding area to keep invisible. The body is still transparent: the panel
+    inside it carries the glass, and a rounded corner has to show whatever the
+    window is floating over.
+  -->
+  <body class="cm-surface">
+    <div class="cm-panel" id="menu" role="menu"></div>
+    <script type="module" src="./context-menu.ts"></script>
+  </body>
+</html>

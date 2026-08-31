@@ -1,6 +1,7 @@
-﻿import {
+import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   Menu,
   net,
@@ -100,6 +101,12 @@ import {
 import { isAllowedUrl, isLocalDocumentUrl } from "../shared/navigation.js";
 import { BrowserManager } from "./browser-manager.js";
 import { BubbleLayer } from "./bubble-layer.js";
+import { ContextMenuLayer } from "./context-menu-layer.js";
+import {
+  chromeContextMenuFor,
+  contextMenuFor,
+  type ContextAction
+} from "../shared/context-menu.js";
 import { parseBubblePayload } from "../shared/bubble.js";
 import { launchTargetFromCommandLine } from "./launch-target.js";
 import { DownloadManager } from "./download-manager.js";
@@ -206,6 +213,70 @@ let workflowManager: WorkflowManager | null = null;
  * has nowhere in the chrome to go. Opens its renderer on first hover.
  */
 let bubbleLayer: BubbleLayer | null = null;
+let contextMenuLayer: ContextMenuLayer | null = null;
+
+/**
+ * Carry out one chosen context-menu action.
+ *
+ * Everything here is either navigation or the clipboard, and both are the
+ * trusted process's to perform. The layer has already checked that the action
+ * was on the menu and enabled; this function is what the action *means*.
+ */
+function performContextAction(
+  action: ContextAction,
+  context: {
+    readonly browser: BrowserManager;
+    readonly tabId: string;
+    readonly params: Electron.ContextMenuParams;
+  }
+): void {
+  const { browser, tabId, params } = context;
+  const contents = browser.contentsFor(tabId);
+  if (contents === null) return;
+
+  switch (action) {
+    case "back":
+      browser.goBack(tabId);
+      return;
+    case "forward":
+      browser.goForward(tabId);
+      return;
+    case "reload":
+      browser.reload(tabId);
+      return;
+    case "open-link-new-tab":
+      // The address is re-checked here rather than trusted from the menu: the
+      // menu is a window, and a window's word is not authority for navigation.
+      if (isAllowedUrl(params.linkURL)) {
+        browser.createTab("primary", params.linkURL, { activate: true });
+      }
+      return;
+    case "copy-link":
+      if (isAllowedUrl(params.linkURL)) clipboard.writeText(params.linkURL);
+      return;
+    case "copy":
+      contents.copy();
+      return;
+    case "cut":
+      contents.cut();
+      return;
+    case "paste":
+      contents.paste();
+      return;
+    case "select-all":
+      contents.selectAll();
+      return;
+    case "search-selection":
+      /*
+       * The one action on this menu that leaves the machine: the selection is
+       * handed to whichever search provider is configured. The manager resolves
+       * that, rather than this function reaching for a template of its own -
+       * there is one answer to where a non-URL address goes, and it lives there.
+       */
+      browser.searchInNewTab(params.selectionText);
+      return;
+  }
+}
 /** A link that arrived before the browser core existed. */
 let pendingLaunchUrl: string | null = launchTargetFromCommandLine(process.argv);
 
@@ -544,11 +615,108 @@ function createWindow(): void {
 
   const profileSession = session.fromPartition(PROFILE_PARTITION);
 
+  /*
+   * The right-click menu.
+   *
+   * Nothing listened for `context-menu` before this, so every right-click - on a
+   * page, on a link, in a field - opened Chromium's stock grey menu, offering
+   * things a packaged build cannot do. See src/main/context-menu-layer.ts for
+   * why it has to be a window of its own rather than a popover in the chrome.
+   */
+  contextMenuLayer = new ContextMenuLayer({
+    parent: window,
+    preloadPath: join(import.meta.dirname, "../preload/context-menu.cjs"),
+    load: (menu) =>
+      DEV_SERVER_URL
+        ? menu.loadURL(new URL("context-menu.html", DEV_SERVER_URL).toString())
+        : menu.loadFile(join(import.meta.dirname, "../renderer/context-menu.html"))
+  });
+
+  /*
+   * The chrome's own right-clicks.
+   *
+   * A new tab draws the launcher in *this* document rather than in a guest, so
+   * without this the most-used surface in the application would still be
+   * answering with Chromium's stock menu. What the chrome gets is the clipboard
+   * and nothing else - see `chromeContextMenuFor` - and no menu at all when
+   * there is no text under the cursor.
+   */
+  window.webContents.on("context-menu", (_event, params) => {
+    const layer = contextMenuLayer;
+    if (layer === null) return;
+
+    const model = chromeContextMenuFor({
+      linkUrl: params.linkURL,
+      selectionText: params.selectionText,
+      isEditable: params.isEditable,
+      canGoBack: false,
+      canGoForward: false,
+      editFlags: {
+        canCut: params.editFlags.canCut,
+        canCopy: params.editFlags.canCopy,
+        canPaste: params.editFlags.canPaste,
+        canSelectAll: params.editFlags.canSelectAll
+      }
+    });
+    if (model === null) return;
+
+    // The chrome renderer fills the window's content area, so its coordinates
+    // need only the window's own origin added.
+    const frame = window.getContentBounds();
+    const origin = { x: frame.x + params.x, y: frame.y + params.y };
+
+    void layer.show(model, origin, (action: ContextAction) => {
+      const contents = window.webContents;
+      if (action === "cut") contents.cut();
+      else if (action === "copy") contents.copy();
+      else if (action === "paste") contents.paste();
+      else if (action === "select-all") contents.selectAll();
+    });
+  });
+
   const browser = new BrowserManager({
     window,
     profile: profileSession,
     sessionFilePath: join(app.getPath("userData"), "session.json"),
-    publish: (snapshot: BrowserSnapshot) => sendToRenderer(BROWSER_STATE_EVENT, snapshot)
+    publish: (snapshot: BrowserSnapshot) => sendToRenderer(BROWSER_STATE_EVENT, snapshot),
+    onContextMenu: ({ tabId, params }) => {
+      const layer = contextMenuLayer;
+      if (layer === null) return;
+
+      const contents = browser.contentsFor(tabId);
+      if (contents === null) return;
+
+      const model = contextMenuFor({
+        linkUrl: params.linkURL,
+        selectionText: params.selectionText,
+        isEditable: params.isEditable,
+        canGoBack: contents.navigationHistory.canGoBack(),
+        canGoForward: contents.navigationHistory.canGoForward(),
+        editFlags: {
+          canCut: params.editFlags.canCut,
+          canCopy: params.editFlags.canCopy,
+          canPaste: params.editFlags.canPaste,
+          canSelectAll: params.editFlags.canSelectAll
+        }
+      });
+
+      /*
+       * The click arrives in the page's own coordinates. It becomes a point on
+       * screen by way of the window's content bounds, which is the same
+       * conversion the bubble does - the renderer and the guests both name
+       * places in their own space, never on the display.
+       */
+      const view = browser.viewportOriginFor(tabId);
+      const frame = window.getContentBounds();
+      const origin = {
+        x: frame.x + (view?.x ?? 0) + params.x,
+        y: frame.y + (view?.y ?? 0) + params.y
+      };
+
+      void layer.show(model, origin, (action: ContextAction) => {
+        performContextAction(action, { browser, tabId, params });
+      });
+    }
   });
 
   browserManager = browser;
@@ -885,12 +1053,17 @@ function createWindow(): void {
     browserManager = null;
     manager?.destroy();
 
-    // The bubble window is the parent's child, so it would go with it anyway.
-    // Dropping it here means it goes while the parent is still alive to detach
-    // the listeners it holds on it.
+    // The bubble and menu windows are the parent's children, so they would go
+    // with it anyway. Dropping them here means they go while the parent is
+    // still alive to detach the listeners they hold on it - and, for the menu,
+    // while its IPC handlers can still be removed.
     const bubbles = bubbleLayer;
     bubbleLayer = null;
     bubbles?.destroy();
+
+    const menu = contextMenuLayer;
+    contextMenuLayer = null;
+    menu?.destroy();
   };
 
   window.once("close", releaseBrowserViews);

@@ -1882,6 +1882,124 @@ input[type="radio"]:disabled:checked {
   opacity: 0.34;
 }
 
+/* Context menu
+ *
+ * Drawn in its own frameless window - see src/main/context-menu-layer.ts for
+ * why it cannot be a popover in the chrome. The metrics here are duplicated in
+ * `MENU_METRICS`, because the trusted process sizes the window before this
+ * document has rendered; if one moves, both move.
+ */
+.cm-surface {
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+  /* The window is the menu, so nothing here may select or drag. */
+  user-select: none;
+  cursor: default;
+}
+
+/*
+ * Near-opaque, and deliberately not `.glass`.
+ *
+ * `backdrop-filter` samples the compositor surface the element is drawn into,
+ * and a separate window is a different surface - so the blur has nothing behind
+ * it to work on and the glass recipe degrades to a flat 40% wash that page
+ * content shows straight through. The bubble window hit this first and answered
+ * it the same way: the filter is turned off and the panel carries its own
+ * ground, with the top-lit gradient standing in for the light it can no longer
+ * borrow.
+ */
+.cm-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  padding: 4px;
+  border-radius: var(--r-md);
+  box-sizing: border-box;
+  overflow: hidden;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  /* Fully opaque. The window stays transparent so the rounded corners show what
+     is behind them, but a menu that lets page text ghost through is a menu that
+     is harder to read the busier the page is. */
+  background:
+    linear-gradient(180deg, rgba(226, 235, 248, 0.055), rgba(226, 235, 248, 0.012)),
+    #0a0c10;
+  border: 1px solid rgba(222, 232, 246, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(240, 246, 255, 0.12),
+    var(--shadow-lg);
+}
+
+.cm-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  height: 28px;
+  padding: 0 9px;
+  flex: none;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cm-item:disabled {
+  color: var(--ink-quiet);
+  cursor: default;
+}
+
+/*
+ * One highlight, driven by hover and the arrow keys alike. A separate hover
+ * rule would let two rows look current while the keyboard is in use.
+ */
+.cm-item[data-active] {
+  background: rgba(232, 227, 213, 0.1);
+  color: var(--ink-strong);
+}
+
+.cm-key {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--ink-quiet);
+}
+
+.cm-rule {
+  height: 1px;
+  margin: 4px 8px;
+  flex: none;
+  background: rgba(222, 232, 246, 0.075);
+}
+
+/*
+ * Where a link goes, spelled out. A status bar that appears and vanishes is not
+ * where someone decides whether to open something.
+ */
+.cm-hint {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 9px 7px;
+  margin-top: 4px;
+  border-top: 1px solid rgba(222, 232, 246, 0.075);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.45;
+  color: var(--ink-muted);
+  word-break: break-all;
+}
+
+.cm-hint-head {
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--ink-quiet);
+}
+
 /* Select
  *
  * The trigger holds the geometry the styled `select` already had, so a field

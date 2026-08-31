@@ -58,14 +58,18 @@ export default defineConfig({
     target: "chrome138",
     sourcemap: false,
     /*
-     * Two documents, because there are two windows. `bubble.html` is the hover
-     * text the trusted process draws above the pages — see src/main/bubble-layer.ts
-     * for why that cannot be part of the chrome's own document.
+     * Three documents, because there are three windows. `bubble.html` is the
+     * hover text the trusted process draws above the pages, and
+     * `context-menu.html` is the right-click menu — see src/main/bubble-layer.ts
+     * and src/main/context-menu-layer.ts for why neither can be part of the
+     * chrome's own document. Both are drawn over a `WebContentsView`, which the
+     * compositor puts above anything the chrome renders.
      */
     rollupOptions: {
       input: {
         index: resolve(import.meta.dirname, "src/renderer/index.html"),
-        bubble: resolve(import.meta.dirname, "src/renderer/bubble.html")
+        bubble: resolve(import.meta.dirname, "src/renderer/bubble.html"),
+        contextMenu: resolve(import.meta.dirname, "src/renderer/context-menu.html")
       }
     }
   },
