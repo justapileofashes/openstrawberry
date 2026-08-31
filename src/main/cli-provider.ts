@@ -150,6 +150,14 @@ interface BrowserInvocation {
  * makes the tool exit non-zero before it does any work, and the run reports a
  * command that failed rather than an answer.
  *
+ * "Checked" is two different strengths here, and each entry says which it has.
+ * The strong one is a tool that was run through this adapter and answered. The
+ * weaker one is a tool whose flags were run through this adapter and observably
+ * parsed and took effect, where something other than the flags stopped the run.
+ * The weaker one still clears the bar this rule exists for - the failure it
+ * guards against is an unrecognised option - but it is not the same claim, and
+ * writing them down as though they were is how a table like this rots.
+ *
  * What the flags buy, in both entries: no MCP servers, no skills or plugins, no
  * hooks, no project memory, no session written to disk, and no tools. That last
  * one is also what holds the call to a single turn, since a tool call is the
@@ -235,6 +243,50 @@ export const CLI_INVOCATIONS: Readonly<Record<string, CliInvocation>> = {
      * convenience, so this route runs without the browser until the tool offers
      * a way that does not require it.
      */
+    browser: null
+  },
+  /*
+   * Run through this adapter and answered: exit 0 with the reply on stdout,
+   * having read the prompt from stdin. `run` is the tool's own non-interactive
+   * entry point, and its absence is the whole problem it solves - bare
+   * `opencode` is documented as "start opencode tui", so this route previously
+   * launched a terminal interface nobody could see and sat there.
+   *
+   * `--pure` loads no external plugins, which is the same refusal the other two
+   * entries make with their own spelling.
+   *
+   * Worth knowing: a prompt of four words took 74 seconds end to end on the
+   * machine this was measured on. `CLI_TIMEOUT_MS` is two minutes, so the
+   * budget for anything resembling real work is thinner here than the number
+   * suggests.
+   */
+  opencode: {
+    args: ["run", "--pure"],
+    modelFlag: "--model",
+    browser: null
+  },
+  /*
+   * Flags checked, behaviour not. Each option below was accepted by the
+   * installed CLI and observably took effect - the first run reported the
+   * approval mode being overridden because the working directory is untrusted,
+   * and adding `--skip-trust` removed that - but no run reached a model, so
+   * "this produces one non-interactive answer" is unverified. The account this
+   * was checked on cannot authenticate with this client at all, which is a
+   * property of the account rather than of these arguments.
+   *
+   * It is entered anyway because the alternative is worse rather than safer:
+   * `gemini` documents itself as interactive by default, so the bare spawn this
+   * replaces comes up as a terminal interface and waits until the timeout kills
+   * it. The rule above exists to stop a guessed flag breaking a working route,
+   * and there is no working route here to break.
+   *
+   * `--prompt=` is written joined for the same reason `--tools=` is above: a
+   * separate empty argv entry is the shape a parser is most likely to read as a
+   * missing value.
+   */
+  gemini: {
+    args: ["--prompt=", "--output-format", "text", "--approval-mode", "plan", "--skip-trust"],
+    modelFlag: "--model",
     browser: null
   }
 };

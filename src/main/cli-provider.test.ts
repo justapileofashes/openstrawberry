@@ -219,10 +219,28 @@ describe("cliArguments", () => {
 
   it("spawns a tool with no checked invocation exactly as it did before", () => {
     // A guessed flag does not degrade a route, it breaks it: the tool exits
-    // non-zero before doing any work.
-    for (const command of ["gemini", "opencode", "qwen", "kimi", "antigravity"]) {
+    // non-zero before doing any work. These three are not installed anywhere
+    // their flags could be checked against.
+    for (const command of ["qwen", "kimi", "antigravity"]) {
       expect(cliArguments(command, "some-model"), command).toEqual([]);
     }
+  });
+
+  it("asks opencode for its non-interactive entry point rather than its interface", () => {
+    // Bare `opencode` is documented as "start opencode tui", so the route this
+    // replaces launched a terminal interface nobody could see.
+    expect(cliArguments("opencode", null).at(0)).toBe("run");
+    expect(cliArguments("opencode", null)).toContain("--pure");
+  });
+
+  it("asks gemini for headless mode, with the value joined to the flag", () => {
+    // A separate empty argv entry is the shape a parser is most likely to read
+    // as a missing value, which is why --tools= above is written the same way.
+    const args = cliArguments("gemini", null);
+
+    expect(args).toContain("--prompt=");
+    expect(args).not.toContain("");
+    expect(args).toContain("--skip-trust");
   });
 
   it("passes a named model through, so a cheap one can sit behind a route", () => {
@@ -297,7 +315,9 @@ describe("cliArguments with the browser attached", () => {
     // Codex reads its MCP servers from config.toml and takes no flag naming a
     // file, so the only route would put the bearer token in argv.
     expect(cliArguments("codex", null, CONFIG)).toEqual(cliArguments("codex", null));
-    expect(cliArguments("gemini", null, CONFIG)).toEqual([]);
+    expect(cliArguments("gemini", null, CONFIG)).toEqual(cliArguments("gemini", null));
+    expect(cliArguments("opencode", null, CONFIG)).toEqual(cliArguments("opencode", null));
+    expect(cliArguments("qwen", null, CONFIG)).toEqual([]);
   });
 
   it("falls back to the lean invocation when no session was opened", () => {
