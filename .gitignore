@@ -6,3 +6,5 @@ release/
 .vite/
 coverage/
 docs/OPENSTRAWBERRY_PLAN.md
+design/
+todo.md
