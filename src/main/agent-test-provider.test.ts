@@ -6,9 +6,9 @@
  * something other than the route on screen. So what is checked here is that the
  * request goes out with the *form's* provider, model, endpoint, and
  * temperature rather than the saved ones; that the stored key is read exactly
- * as a run reads it and never comes back; and that a CLI route is checked
- * rather than executed, since starting a process to see whether a process
- * starts is not a thing a settings dialog should do.
+ * as a run reads it and never comes back; and that a CLI route reaches the
+ * probe port rather than the one that carries a prompt, since a settings dialog
+ * must not be able to open a billed session.
  */
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,8 +19,10 @@ import {
   PROVIDER_TEST_PROMPT,
   type BrowserPort,
   type CommandPort,
+  type CommandProbePort,
   type ProviderPort
 } from "./agent-manager.js";
+import type { ProviderResult } from "../shared/provider-request.js";
 import { SecretStore, type CipherPort } from "./secret-store.js";
 import { emptyTuning, type ProviderTestPayload } from "../shared/agents.js";
 import type { BrowserSnapshot } from "../shared/browser.js";
@@ -69,6 +71,7 @@ function request(overrides: Partial<ProviderTestPayload> = {}): ProviderTestPayl
 function harness(
   options: {
     readonly answer?: Awaited<ReturnType<ProviderPort>>;
+    readonly probed?: ProviderResult;
     readonly withProvider?: boolean;
     readonly withCommand?: boolean;
   } = {}
@@ -77,6 +80,7 @@ function harness(
   readonly secrets: SecretStore;
   readonly calls: readonly Call[];
   readonly commandRuns: () => number;
+  readonly probes: readonly string[];
 } {
   const directory = mkdtempSync(join(tmpdir(), "openstrawberry-test-provider-"));
   const secrets = new SecretStore({
@@ -98,19 +102,25 @@ function harness(
     return Promise.resolve({ ok: true, text: "ok" });
   };
 
+  const probes: string[] = [];
+  const commandProbe: CommandProbePort = (request) => {
+    probes.push(request.command);
+    return Promise.resolve(options.probed ?? { ok: true, text: "" });
+  };
+
   const manager = new AgentManager({
     statePath: join(directory, "agents.json"),
     browser,
     secrets,
     publish: () => undefined,
     ...(options.withProvider === false ? {} : { provider }),
-    ...(options.withCommand === false ? {} : { command }),
+    ...(options.withCommand === false ? {} : { command, commandProbe }),
     supportsBrowserTools: () => false
   });
 
   manager.restore();
 
-  return { manager, secrets, calls, commandRuns: () => commandRuns };
+  return { manager, secrets, calls, commandRuns: () => commandRuns, probes };
 }
 
 let signal: AbortSignal;
@@ -236,13 +246,14 @@ describe("testProvider", () => {
 });
 
 describe("testProvider on a CLI route", () => {
-  it("checks the program without running it", async () => {
+  it("starts the program through the port that cannot carry a prompt", async () => {
     /*
-     * Running the tool to see whether it runs would start a process, and
-     * possibly a billed session, to answer a question the user only asked about
-     * configuration.
+     * The probe port has no prompt field, so a settings dialog cannot open a
+     * billed session however this is wired - while still finding out the thing
+     * that actually varies, which is whether the program is there in a form this
+     * app can execute.
      */
-    const { manager, commandRuns } = harness();
+    const { manager, commandRuns, probes } = harness();
 
     const result = await manager.testProvider(
       request({ provider: "claude-code", command: "claude" }),
@@ -250,7 +261,47 @@ describe("testProvider on a CLI route", () => {
     );
 
     expect(result.ok).toBe(true);
+    expect(probes).toEqual(["claude"]);
     expect(commandRuns()).toBe(0);
+  });
+
+  it("reports a program that is not installed rather than passing it", async () => {
+    /*
+     * The check this replaced could not fail for this reason: it asked whether a
+     * name was on the allowlist, which is a question about this app's own table.
+     * On Windows every npm-installed tool passed that and then failed every run.
+     */
+    const { manager } = harness({ probed: { ok: false, code: "command-missing" } });
+
+    const result = await manager.testProvider(
+      request({ provider: "codex", command: "codex" }),
+      signal
+    );
+
+    expect(result).toEqual({ ok: false, code: "command-missing" });
+  });
+
+  it("reports a program that would not start", async () => {
+    const { manager } = harness({ probed: { ok: false, code: "command-failed" } });
+
+    const result = await manager.testProvider(
+      request({ provider: "claude-code", command: "claude" }),
+      signal
+    );
+
+    expect(result).toEqual({ ok: false, code: "command-failed" });
+  });
+
+  it("uses the program the form is holding, not the saved one", async () => {
+    const { manager, probes, secrets } = harness();
+    secrets.setOrchestrator("claude-code", "");
+
+    await manager.testProvider(
+      request({ provider: "claude-code", command: "C:\\tools\\claude.exe" }),
+      signal
+    );
+
+    expect(probes).toEqual(["C:\\tools\\claude.exe"]);
   });
 
   it("uses the preset's program when the box was left blank", async () => {
@@ -261,8 +312,8 @@ describe("testProvider on a CLI route", () => {
     ).resolves.toMatchObject({ ok: true });
   });
 
-  it("refuses a program this app would not execute", async () => {
-    const { manager } = harness();
+  it("refuses a program this app would not execute, without starting it", async () => {
+    const { manager, probes } = harness();
 
     const result = await manager.testProvider(
       request({ provider: "claude-code", command: "curl" }),
@@ -270,6 +321,7 @@ describe("testProvider on a CLI route", () => {
     );
 
     expect(result).toEqual({ ok: false, code: "command-not-allowed" });
+    expect(probes).toEqual([]);
   });
 
   it("says so plainly when this build cannot run a program at all", async () => {

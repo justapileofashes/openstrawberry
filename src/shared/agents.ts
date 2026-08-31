@@ -234,6 +234,13 @@ export interface ProviderDescriptor {
    * True when the endpoint is the user's to name. Only the compatible-API entry
    * has one: for a named provider the endpoint is a property of the provider,
    * and letting it be edited would just be somewhere else for a key to be sent.
+   *
+   * Known gap: Moonshot and Qwen each run a separate service for mainland China
+   * and for everywhere else, on keys that are not interchangeable. Both presets
+   * default to the international endpoint and neither takes a base URL, so a
+   * user on the other side of that split has no way to say so. Closing it needs
+   * a third state — an endpoint that may be named rather than one that must be —
+   * which is a change to this contract and to the form, not to the transport.
    */
   readonly requiresBaseUrl: boolean;
   /**

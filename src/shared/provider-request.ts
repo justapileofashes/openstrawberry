@@ -82,12 +82,25 @@ export const PROVIDER_ERRORS = [
   "redirected",
   "unauthorised",
   "rate-limited",
+  /*
+   * The four below split what used to be one `provider-error` for everything a
+   * provider refused. They are separate because the next move differs for each:
+   * a wrong model id, a request the model would not accept, a conversation past
+   * the window, and a provider having a bad day are four problems, and telling
+   * someone "the provider returned an error" for all four is what makes a route
+   * that does not work impossible to fix.
+   */
+  "not-found",
+  "bad-request",
+  "context-length",
+  "server-error",
   "provider-error",
   "malformed-reply",
   "too-large",
   "cancelled",
   // Local command routes.
   "command-not-allowed",
+  "command-missing",
   "command-failed",
   "no-output"
 ] as const;
@@ -147,8 +160,20 @@ const ENDPOINTS: Readonly<Partial<Record<ProviderId, EndpointSpec>>> = {
   openai: { dialect: "openai", defaultBaseUrl: "https://api.openai.com/v1" },
   openrouter: { dialect: "openai", defaultBaseUrl: "https://openrouter.ai/api/v1" },
   omniroute: { dialect: "openai", defaultBaseUrl: "https://api.omniroute.ai/v1" },
-  moonshot: { dialect: "openai", defaultBaseUrl: "https://api.moonshot.cn/v1" },
-  qwen: { dialect: "openai", defaultBaseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1" },
+  /*
+   * Two providers below run a separate service per region, on keys that are not
+   * interchangeable: a key issued by the international console is rejected by
+   * the mainland-China endpoint and the reverse is equally true. The default is
+   * the international one for both, matching every other preset here - and a
+   * user on the other side of that split cannot currently say so, because
+   * neither preset accepts a base URL. That is a gap in the descriptor rather
+   * than a property of the endpoint, and it is noted where the flag lives.
+   */
+  moonshot: { dialect: "openai", defaultBaseUrl: "https://api.moonshot.ai/v1" },
+  qwen: {
+    dialect: "openai",
+    defaultBaseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
+  },
   google: { dialect: "google", defaultBaseUrl: "https://generativelanguage.googleapis.com" },
   "openai-compatible": { dialect: "openai", defaultBaseUrl: "" },
   ollama: { dialect: "ollama", defaultBaseUrl: "http://127.0.0.1:11434" }
@@ -329,6 +354,35 @@ function temperatureField(
 }
 
 /**
+ * The most one turn may produce.
+ *
+ * Named rather than repeated, because two dialects state it and they must not
+ * drift apart. Anthropic requires the field, so there is no version of this
+ * request that leaves it unstated.
+ */
+export const MAX_OUTPUT_TOKENS = 2048;
+
+/**
+ * The field one provider spells its output cap with.
+ *
+ * This is the first place a provider - rather than a *dialect* - decides
+ * something about the body, and it has to be: OpenAI deprecated `max_tokens` on
+ * chat completions in favour of `max_completion_tokens`, and its reasoning
+ * models reject the old name outright rather than ignoring it. That is a 400 on
+ * the shipped default model, which then arrives as a bare `provider-error`.
+ *
+ * Only OpenAI itself moves. Every other endpoint on this dialect - the routers,
+ * the two regional providers, and whatever a compatible service turns out to be
+ * - is reached with `max_tokens`, which is what they document and what a
+ * gateway fronting an OpenAI model translates for itself.
+ */
+function outputTokenField(provider: ProviderId): Record<string, unknown> {
+  return provider === "openai"
+    ? { max_completion_tokens: MAX_OUTPUT_TOKENS }
+    : { max_tokens: MAX_OUTPUT_TOKENS };
+}
+
+/**
  * What one image costs against the transcript budget.
  *
  * An image is not characters, and its base64 length is a poor proxy - a
@@ -424,7 +478,7 @@ export function buildChatTurn(options: ChatTurnOptions): ChatRequest | null {
       headers: { "content-type": "application/json", "anthropic-version": "2023-06-01" },
       body: JSON.stringify({
         model: named,
-        max_tokens: 2048,
+        max_tokens: MAX_OUTPUT_TOKENS,
         ...temperatureField(dialect, options.temperature),
         ...(system.length === 0 ? {} : { system }),
         ...(tools.length === 0
@@ -508,7 +562,7 @@ export function buildChatTurn(options: ChatTurnOptions): ChatRequest | null {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       model: named,
-      max_tokens: 2048,
+      ...outputTokenField(options.provider),
       ...temperatureField(dialect, options.temperature),
       ...functionTools,
       messages: openAiMessages(options.messages, system, dialect)
@@ -902,9 +956,101 @@ export function parseChatReply(dialect: ProviderDialect, raw: unknown): Provider
     : { ok: false, code: "malformed-reply" };
 }
 
-/** Maps an HTTP status onto a code the chrome has wording for. */
+/**
+ * Maps an HTTP status onto a code the chrome has wording for.
+ *
+ * The coarse answer, used when the body says nothing this module recognises.
+ */
 export function errorForStatus(status: number): ProviderErrorCode {
   if (status === 401 || status === 403) return "unauthorised";
+  if (status === 404) return "not-found";
+  if (status === 408 || status === 504) return "timeout";
+  if (status === 413) return "context-length";
   if (status === 429) return "rate-limited";
+  if (status === 400 || status === 422) return "bad-request";
+  if (status >= 500) return "server-error";
   return "provider-error";
+}
+
+/**
+ * The error tokens this app recognises, and what each one means here.
+ *
+ * This is the whole of what is read out of a provider's error body, and the
+ * shape of it is the security property. A provider's error text is remote
+ * content that could carry anything, including fragments of the request it was
+ * sent - so nothing from the body is ever rendered, logged, or returned.
+ *
+ * What happens instead is a lookup: one short, machine-readable field is
+ * compared against the closed table below, and what comes out is one of this
+ * application's own codes. A token that is not in the table produces nothing at
+ * all and the status code decides. So the worst a hostile body can do is name a
+ * category that is already reachable from a status code, which is not a
+ * capability - and there is no branch anywhere that puts remote text on screen.
+ *
+ * Three vocabularies, because three providers spell the same facts differently:
+ * OpenAI-compatible services use `error.code` and `error.type`, Anthropic uses
+ * `error.type`, and Google uses `error.status`.
+ */
+const ERROR_TOKENS: Readonly<Record<string, ProviderErrorCode>> = {
+  // OpenAI-compatible, including the routers and NVIDIA NIM.
+  model_not_found: "not-found",
+  context_length_exceeded: "context-length",
+  string_above_max_length: "context-length",
+  invalid_api_key: "unauthorised",
+  rate_limit_exceeded: "rate-limited",
+  insufficient_quota: "rate-limited",
+  unsupported_parameter: "bad-request",
+  unsupported_value: "bad-request",
+  invalid_request_error: "bad-request",
+  server_error: "server-error",
+
+  // Anthropic.
+  not_found_error: "not-found",
+  authentication_error: "unauthorised",
+  permission_error: "unauthorised",
+  rate_limit_error: "rate-limited",
+  overloaded_error: "server-error",
+  api_error: "server-error",
+
+  // Google.
+  NOT_FOUND: "not-found",
+  INVALID_ARGUMENT: "bad-request",
+  FAILED_PRECONDITION: "bad-request",
+  UNAUTHENTICATED: "unauthorised",
+  PERMISSION_DENIED: "unauthorised",
+  RESOURCE_EXHAUSTED: "rate-limited",
+  UNAVAILABLE: "server-error",
+  INTERNAL: "server-error"
+};
+
+/** Bounds a token before it is used as a lookup key. */
+const MAX_ERROR_TOKEN_LENGTH = 64;
+
+function errorToken(value: unknown): ProviderErrorCode | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_ERROR_TOKEN_LENGTH) return null;
+  return ERROR_TOKENS[trimmed] ?? null;
+}
+
+/**
+ * What a provider's refusal actually was.
+ *
+ * The body is a remote host's JSON and nothing about its shape is assumed. Any
+ * absence, any type, any depth of nonsense falls through to the status code,
+ * which is the answer that was given before this function existed.
+ */
+export function classifyProviderError(status: number, raw: unknown): ProviderErrorCode {
+  const root = record(raw);
+  const error = root === null ? null : (record(root["error"]) ?? root);
+
+  if (error !== null) {
+    // In the order a provider is most likely to be specific: a code names the
+    // exact condition, a type names its family, a status names its class.
+    const named =
+      errorToken(error["code"]) ?? errorToken(error["type"]) ?? errorToken(error["status"]);
+    if (named !== null) return named;
+  }
+
+  return errorForStatus(status);
 }

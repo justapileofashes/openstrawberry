@@ -99,12 +99,17 @@ const PROVIDER_ERROR_TEXT: Readonly<Record<ProviderErrorCode, string>> = {
   timeout: "it did not answer in time.",
   redirected: "it redirected the request, which is refused.",
   unauthorised: "the stored key was rejected.",
-  "rate-limited": "it is rate limiting requests.",
+  "rate-limited": "it is refusing further requests, from a rate limit or a spent quota.",
+  "not-found": "it has no such model at that address.",
+  "bad-request": "it refused the request; this model may not accept tools.",
+  "context-length": "the conversation is longer than this model's context window.",
+  "server-error": "it is having trouble at its end.",
   "provider-error": "it returned an error.",
   "malformed-reply": "its reply could not be read.",
   "too-large": "its reply was larger than will be read.",
   cancelled: "the run was cancelled.",
   "command-not-allowed": "that program is not one this app will run.",
+  "command-missing": "that program was not found on this machine.",
   "command-failed": "the command did not run successfully.",
   "no-output": "the command printed nothing."
 };
@@ -242,6 +247,21 @@ export type CommandPort = (request: {
   readonly mcpConfigPath: string | null;
 }) => Promise<ProviderResult>;
 
+/**
+ * Checking that a local tool is there, without asking it anything.
+ *
+ * Separate from `CommandPort` for the reason that makes it safe to call from a
+ * settings dialog: there is no prompt on this request and no field for one, so
+ * a build wired with it cannot start a billed session by accident. What it can
+ * do is find out whether the configured program exists in a form this app can
+ * execute - which on Windows is the difference between a route that works and
+ * one that fails on every run with nothing said about why.
+ */
+export type CommandProbePort = (request: {
+  readonly command: string;
+  readonly signal: AbortSignal;
+}) => Promise<ProviderResult>;
+
 export interface AgentManagerOptions {
   readonly statePath: string;
   readonly browser: BrowserPort;
@@ -256,6 +276,8 @@ export interface AgentManagerOptions {
   readonly providerTurn?: ProviderTurnPort;
   /** Absent means no process is ever started, and the run says so. */
   readonly command?: CommandPort;
+  /** Absent means a CLI route cannot be tried, and the dialog says so. */
+  readonly commandProbe?: CommandProbePort;
   /** Absent means no local tool is ever handed the browser over a socket. */
   readonly browserSessions?: BrowserSessionPort;
   /** Whether a given program can be handed a session at all. */
@@ -321,6 +343,7 @@ export class AgentManager {
   private readonly provider: ProviderPort | null;
   private readonly providerTurn: ProviderTurnPort | null;
   private readonly command: CommandPort | null;
+  private readonly commandProbe: CommandProbePort | null;
   private readonly browserSessions: BrowserSessionPort | null;
   private readonly supportsBrowserTools: (command: string) => boolean;
   /** Passed to every tool call this runtime makes, so the set is one object. */
@@ -349,6 +372,7 @@ export class AgentManager {
     this.provider = options.provider ?? null;
     this.providerTurn = options.providerTurn ?? null;
     this.command = options.command ?? null;
+    this.commandProbe = options.commandProbe ?? null;
     this.browserSessions = options.browserSessions ?? null;
     // With no answer supplied, no program supports the browser. A default that
     // said yes would hand a session to a tool that has no way to load one.
@@ -994,10 +1018,15 @@ export class AgentManager {
    * reads it and handed straight to the port, and what comes back is a code:
    * neither the key nor the provider's reply survives this method.
    *
-   * A CLI route is not called at all. Running the program to see whether it runs
-   * would start a process, and possibly a billed session, to answer a question
-   * the user only asked about configuration â€” so the check is that the program
-   * is one this build will execute, which is the thing that actually varies.
+   * A CLI route is checked by starting the program and asking it nothing. The
+   * probe port has no prompt field, so this cannot open a billed session however
+   * it is wired - which is what makes it safe to do from a settings dialog.
+   *
+   * It used to check the allowlist alone. That was a question about this app's
+   * own table rather than about the machine, so a tool that was not installed,
+   * or installed in a form a shell-less spawn cannot start, passed the test and
+   * then failed every run. On Windows that was every one of them except Claude
+   * Code, whose installer ships a real executable.
    */
   public async testProvider(
     payload: ProviderTestPayload,
@@ -1011,10 +1040,20 @@ export class AgentManager {
     if (descriptor.transport === "cli") {
       const command = payload.command ?? descriptor.defaultCommand;
       if (command === null) return { ok: false, code: "unsupported-provider" };
-      if (this.command === null) return { ok: false, code: "unsupported-provider" };
-      return isAllowedCommand(command)
-        ? { ok: true, elapsedMs: Date.now() - startedAt }
-        : { ok: false, code: "command-not-allowed" };
+      if (this.commandProbe === null) return { ok: false, code: "unsupported-provider" };
+
+      // Refused here as well as inside the probe, so the answer to "would this
+      // app run that program" does not depend on a port being wired.
+      if (!isAllowedCommand(command)) return { ok: false, code: "command-not-allowed" };
+
+      try {
+        const probed = await this.commandProbe({ command, signal });
+        return probed.ok
+          ? { ok: true, elapsedMs: Date.now() - startedAt }
+          : { ok: false, code: probed.code };
+      } catch {
+        return { ok: false, code: "command-failed" };
+      }
     }
 
     if (this.provider === null) return { ok: false, code: "unsupported-provider" };

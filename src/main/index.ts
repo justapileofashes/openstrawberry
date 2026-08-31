@@ -116,7 +116,12 @@ import { DownloadManager } from "./download-manager.js";
 import { TrackerBlocker } from "./tracker-blocker.js";
 import { extractReaderDocument } from "./reader.js";
 import { callProvider, callProviderTurn } from "./http-provider.js";
-import { callCli, supportsBrowserTools, type SpawnedProcess } from "./cli-provider.js";
+import {
+  callCli,
+  probeCli,
+  supportsBrowserTools,
+  type SpawnedProcess
+} from "./cli-provider.js";
 import { BrowserMcpServer } from "./mcp-server.js";
 import { ScriptSandbox } from "./script-sandbox.js";
 import { PlanRunner } from "./plan-runner.js";
@@ -865,6 +870,19 @@ function createWindow(): void {
      */
     command: (request) =>
       callCli({
+        ...request,
+        cwd: app.getPath("userData"),
+        spawn: (command, args, spawnOptions) =>
+          spawn(command, [...args], spawnOptions) as unknown as SpawnedProcess
+      }),
+    /*
+     * Trying a local tool from the settings dialog. The same spawn and the same
+     * scratch directory, and nothing else in common with the call above: this
+     * request carries no prompt, so what it starts can only answer with a
+     * version and exit.
+     */
+    commandProbe: (request) =>
+      probeCli({
         ...request,
         cwd: app.getPath("userData"),
         spawn: (command, args, spawnOptions) =>

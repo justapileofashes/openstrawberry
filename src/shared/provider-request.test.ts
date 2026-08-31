@@ -12,6 +12,8 @@ import { describe, expect, it } from "vitest";
 import {
   buildChatRequest,
   buildChatTurn,
+  endpointFor,
+  MAX_OUTPUT_TOKENS,
   MAX_TOOL_RESULT_LENGTH,
   MAX_TOOL_TURNS,
   parseChatOutcome,
@@ -100,6 +102,62 @@ describe("the plain path is unchanged", () => {
     const request = buildChatRequest("openai", "gpt", null, "x".repeat(50_000));
     const body = JSON.parse(request?.body ?? "{}") as { messages: { content: string }[] };
     expect(body.messages[0]?.content.length).toBeLessThanOrEqual(8000);
+  });
+});
+
+describe("the output cap", () => {
+  const message: readonly ChatMessage[] = [{ role: "user", text: "hello" }];
+
+  it("spells the field the way OpenAI now requires", () => {
+    /*
+     * OpenAI deprecated max_tokens on chat completions and its reasoning models
+     * reject it outright - a 400 on the shipped default model, arriving as a
+     * bare provider-error with nothing said about the parameter.
+     */
+    const body = bodyOf("openai", message, false);
+
+    expect(body["max_completion_tokens"]).toBe(MAX_OUTPUT_TOKENS);
+    expect(body["max_tokens"]).toBeUndefined();
+  });
+
+  it("leaves every other endpoint on that dialect alone", () => {
+    // A router or a compatible service documents max_tokens, and a gateway
+    // fronting an OpenAI model translates for itself.
+    for (const provider of [
+      "openrouter",
+      "omniroute",
+      "moonshot",
+      "qwen"
+    ] as const) {
+      const body = bodyOf(provider, message, false);
+      expect(body["max_tokens"], provider).toBe(MAX_OUTPUT_TOKENS);
+      expect(body["max_completion_tokens"], provider).toBeUndefined();
+    }
+  });
+
+  it("still states it for Anthropic, which requires the field", () => {
+    expect(bodyOf("anthropic", message, false)["max_tokens"]).toBe(MAX_OUTPUT_TOKENS);
+  });
+
+  it("names one number rather than repeating it", () => {
+    // Two dialects state the cap, and they must not drift apart.
+    expect(MAX_OUTPUT_TOKENS).toBeGreaterThan(0);
+  });
+});
+
+describe("regional endpoints", () => {
+  it("defaults to the service a key from the international console works against", () => {
+    /*
+     * Moonshot and Qwen each run a separate service for mainland China, and the
+     * keys are not interchangeable: the wrong one is rejected as unauthorised
+     * with nothing on screen saying the region is the reason.
+     */
+    expect(endpointFor("moonshot", null)?.url).toBe(
+      "https://api.moonshot.ai/v1/chat/completions"
+    );
+    expect(endpointFor("qwen", null)?.url).toBe(
+      "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions"
+    );
   });
 });
 

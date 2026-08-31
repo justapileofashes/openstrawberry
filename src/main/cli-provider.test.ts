@@ -2,18 +2,55 @@ import { describe, expect, it, vi } from "vitest";
 import {
   ALLOWED_CLI_PROGRAMS,
   CLI_INVOCATIONS,
+  CLI_VERSION_ARGS,
   callCli,
   childEnvironment,
   cliArguments,
   isAllowedCommand,
   isPassableModel,
+  probeCli,
   programName,
+  resolveExecutable,
+  spawnPlanFor,
   supportsBrowserTools,
+  windowsCommandLine,
   CLI_BROWSER_TIMEOUT_MS,
   CLI_TIMEOUT_MS,
+  type ExecutableProbe,
   type SpawnPort,
   type SpawnedProcess
 } from "./cli-provider.js";
+
+/**
+ * A machine where the spawn resolves a bare name itself, as `execvp` does.
+ *
+ * Named and injected rather than taken from `process.platform`, because a test
+ * that reads the real platform can only ever check the one it happens to run
+ * on - and the whole point of the resolution below is that the two platforms
+ * behave differently.
+ */
+const POSIX: ExecutableProbe = {
+  platform: "linux",
+  pathValue: "/usr/local/bin:/usr/bin",
+  comspec: "",
+  exists: (candidate) => POSIX_FILES.has(candidate)
+};
+
+const POSIX_FILES = new Set(["/usr/local/bin/claude", "/usr/bin/qwen"]);
+
+/** A Windows machine holding exactly the files named. */
+function windows(files: readonly string[]): ExecutableProbe {
+  const present = new Set(files.map((file) => file.toLowerCase()));
+  return {
+    platform: "win32",
+    pathValue: "C:\\Program Files\\tools;C:\\Users\\me\\AppData\\Roaming\\npm",
+    comspec: "C:\\Windows\\System32\\cmd.exe",
+    exists: (candidate) => present.has(candidate.toLowerCase())
+  };
+}
+
+const NPM_SHIM = "C:\\Users\\me\\AppData\\Roaming\\npm\\codex.cmd";
+const REAL_BINARY = "C:\\Program Files\\tools\\claude.exe";
 
 /** A stand-in for a spawned process, driven by the test. */
 class FakeChild implements SpawnedProcess {
@@ -90,6 +127,7 @@ interface Spawned {
   cwd: string;
   env: Record<string, string>;
   shell: boolean;
+  verbatim: boolean | undefined;
 }
 
 function spawnPort(
@@ -102,7 +140,8 @@ function spawnPort(
       args,
       cwd: options.cwd,
       env: options.env,
-      shell: options.shell
+      shell: options.shell,
+      verbatim: options.windowsVerbatimArguments
     });
     return child;
   };
@@ -326,12 +365,337 @@ describe("childEnvironment", () => {
   });
 });
 
+describe("resolveExecutable", () => {
+  it("finds the shim npm actually installs, which a bare spawn cannot", () => {
+    // spawn("codex") fails with ENOENT on Windows: there is no file called
+    // exactly `codex`, and a shell-less spawn does no extension lookup.
+    expect(resolveExecutable("codex", windows([NPM_SHIM]))).toEqual({
+      file: NPM_SHIM,
+      kind: "batch"
+    });
+  });
+
+  it("prefers a real binary to a shim when both are installed", () => {
+    // A binary needs no interpreter, so it is the cheaper and safer of the two.
+    const probe = windows([
+      REAL_BINARY,
+      "C:\\Program Files\\tools\\claude.cmd"
+    ]);
+
+    expect(resolveExecutable("claude", probe)).toEqual({
+      file: REAL_BINARY,
+      kind: "binary"
+    });
+  });
+
+  it("searches PATH in order", () => {
+    const probe = windows([
+      "C:\\Users\\me\\AppData\\Roaming\\npm\\claude.cmd",
+      REAL_BINARY
+    ]);
+
+    expect(resolveExecutable("claude", probe)?.file).toBe(REAL_BINARY);
+  });
+
+  it("says nothing rather than guessing when the tool is not installed", () => {
+    expect(resolveExecutable("codex", windows([]))).toBeNull();
+    expect(resolveExecutable("", windows([NPM_SHIM]))).toBeNull();
+  });
+
+  it("does not look elsewhere for a command that named a location", () => {
+    // Searching PATH for a program the user pointed at directly would quietly
+    // run a different copy of it.
+    const probe = windows([REAL_BINARY]);
+
+    expect(resolveExecutable("D:\\elsewhere\\claude.exe", probe)).toBeNull();
+    expect(resolveExecutable(REAL_BINARY, probe)).toEqual({
+      file: REAL_BINARY,
+      kind: "binary"
+    });
+  });
+
+  it("takes a command that already carries an extension as written", () => {
+    expect(resolveExecutable("codex.cmd", windows([NPM_SHIM]))?.file).toBe(NPM_SHIM);
+  });
+
+  it("will not start a file type that needs an interpreter this app has no business running", () => {
+    // PATHEXT also names .VBS, .JS, and .MSC. None of those is a thing to
+    // launch because it happened to sit on PATH under a supported name.
+    const probe = windows([
+      "C:\\Program Files\\tools\\claude.ps1",
+      "C:\\Program Files\\tools\\claude.js"
+    ]);
+
+    expect(resolveExecutable("claude", probe)).toBeNull();
+  });
+
+  it("is a plain PATH search everywhere else, with no extensions", () => {
+    expect(resolveExecutable("claude", POSIX)).toEqual({
+      file: "/usr/local/bin/claude",
+      kind: "binary"
+    });
+    expect(resolveExecutable("opencode", POSIX)).toBeNull();
+  });
+});
+
+describe("windowsCommandLine", () => {
+  it("quotes every token, including ones with no space in them", () => {
+    // cmd.exe treats = and , as separators when a batch file forwards %*,
+    // which is exactly what an npm shim does with --tools= .
+    expect(windowsCommandLine("C:\\bin\\claude.cmd", ["--print", "--tools="])).toBe(
+      '""C:\\bin\\claude.cmd" "--print" "--tools=""'
+    );
+  });
+
+  it("refuses anything cmd.exe would read as syntax", () => {
+    // The line is passed verbatim, so nothing Node does will quote these away.
+    for (const token of ['a"b', "a&b", "a|b", "a>b", "a%PATH%b", "a^b", "a\nb"]) {
+      expect(windowsCommandLine("C:\\bin\\claude.cmd", [token]), token).toBeNull();
+    }
+  });
+});
+
+describe("spawnPlanFor", () => {
+  it("changes nothing at all off Windows", () => {
+    expect(spawnPlanFor("claude", ["--print"], POSIX)).toEqual({
+      ok: true,
+      plan: { file: "claude", args: ["--print"], verbatim: false }
+    });
+  });
+
+  it("starts a shim by naming cmd.exe, never by asking for a shell", () => {
+    /*
+     * spawn(".cmd") with shell:false throws EINVAL - the fix for
+     * CVE-2024-27980 - and shell:true is the thing rule 1 refuses. So the
+     * program becomes cmd.exe and the line is one this file built.
+     */
+    const plan = spawnPlanFor("codex", ["exec"], windows([NPM_SHIM]));
+
+    expect(plan).toEqual({
+      ok: true,
+      plan: {
+        file: "C:\\Windows\\System32\\cmd.exe",
+        args: ["/d", "/s", "/c", `""${NPM_SHIM}" "exec""`],
+        verbatim: true
+      }
+    });
+  });
+
+  it("runs a real binary directly, with no interpreter in between", () => {
+    const plan = spawnPlanFor("claude", ["--print"], windows([REAL_BINARY]));
+
+    expect(plan).toEqual({
+      ok: true,
+      plan: { file: REAL_BINARY, args: ["--print"], verbatim: false }
+    });
+  });
+
+  it("says a tool is missing rather than reporting it as a failure to run", () => {
+    expect(spawnPlanFor("codex", [], windows([]))).toEqual({
+      ok: false,
+      code: "command-missing"
+    });
+  });
+
+  it("checks the allowlist again against the file the search settled on", () => {
+    // PATH decides which file a bare name refers to, and the first check cannot
+    // know what that will be.
+    const plan = spawnPlanFor(
+      "C:\\Program Files\\tools\\bash.cmd",
+      [],
+      windows(["C:\\Program Files\\tools\\bash.cmd"])
+    );
+
+    expect(plan).toEqual({ ok: false, code: "command-not-allowed" });
+  });
+});
+
+describe("callCli on Windows", () => {
+  const base = {
+    prompt: "summarise this",
+    cwd: "C:\\Users\\me\\AppData\\Roaming\\OpenStrawberry",
+    environment: { PATH: "C:\\bin", COMSPEC: "C:\\Windows\\System32\\cmd.exe" }
+  };
+
+  it("starts an npm-installed tool instead of failing on it", async () => {
+    const child = new FakeChild();
+    const captured: Spawned[] = [];
+    const promise = callCli({
+      ...base,
+      command: "codex",
+      probe: windows([NPM_SHIM]),
+      spawn: spawnPort(child, captured)
+    });
+
+    child.print("the answer");
+    child.close(0);
+
+    await expect(promise).resolves.toEqual({ ok: true, text: "the answer" });
+    expect(captured[0]?.command).toBe("C:\\Windows\\System32\\cmd.exe");
+    expect(captured[0]?.shell).toBe(false);
+    expect(captured[0]?.verbatim).toBe(true);
+  });
+
+  it("keeps the whole lean invocation through the shim", async () => {
+    const child = new FakeChild();
+    const captured: Spawned[] = [];
+    const promise = callCli({
+      ...base,
+      command: "codex",
+      probe: windows([NPM_SHIM]),
+      spawn: spawnPort(child, captured)
+    });
+
+    child.print("x");
+    child.close(0);
+    await promise;
+
+    const line = captured[0]?.args.at(-1) ?? "";
+    for (const flag of cliArguments("codex", null)) expect(line).toContain(flag);
+  });
+
+  it("still keeps the prompt off the command line", async () => {
+    // Rule 3 does not stop being true because cmd.exe is now in the middle.
+    const child = new FakeChild();
+    const captured: Spawned[] = [];
+    const promise = callCli({
+      ...base,
+      command: "codex",
+      prompt: "a private question",
+      probe: windows([NPM_SHIM]),
+      spawn: spawnPort(child, captured)
+    });
+
+    child.print("x");
+    child.close(0);
+    await promise;
+
+    expect(JSON.stringify(captured[0]?.args)).not.toContain("private");
+    expect(child.stdinText).toBe("a private question");
+  });
+
+  it("reports a tool that is not installed as missing, not as failed", async () => {
+    const spawn = vi.fn();
+    const result = await callCli({
+      ...base,
+      command: "gemini",
+      probe: windows([]),
+      spawn: spawn as unknown as SpawnPort
+    });
+
+    expect(result).toEqual({ ok: false, code: "command-missing" });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+});
+
+describe("probeCli", () => {
+  const base = {
+    cwd: "/tmp/openstrawberry",
+    environment: { PATH: "/usr/bin" },
+    probe: POSIX
+  };
+
+  it("asks a tool with a checked flag what version it is", async () => {
+    const child = new FakeChild();
+    const captured: Spawned[] = [];
+    const promise = probeCli({ ...base, command: "claude", spawn: spawnPort(child, captured) });
+
+    child.print("2.1.227 (Claude Code)");
+    child.close(0);
+
+    await expect(promise).resolves.toMatchObject({ ok: true });
+    expect(captured[0]?.args).toEqual(["--version"]);
+  });
+
+  it("has nowhere to put a prompt, so it cannot open a billed session", async () => {
+    const child = new FakeChild();
+    const promise = probeCli({ ...base, command: "claude", spawn: spawnPort(child) });
+
+    child.print("2.1.227");
+    child.close(0);
+    await promise;
+
+    expect(child.stdinText).toBe("");
+  });
+
+  it("reports a tool that would not start", async () => {
+    const child = new FakeChild();
+    const promise = probeCli({ ...base, command: "claude", spawn: spawnPort(child) });
+
+    child.close(1);
+
+    await expect(promise).resolves.toEqual({ ok: false, code: "command-failed" });
+  });
+
+  it("accepts a clean exit even from a tool that printed nothing", async () => {
+    // The exit code is the claim being checked; the version string is incidental.
+    const child = new FakeChild();
+    const promise = probeCli({ ...base, command: "claude", spawn: spawnPort(child) });
+
+    child.close(0);
+
+    await expect(promise).resolves.toMatchObject({ ok: true });
+  });
+
+  it("finds a tool with no checked flag rather than guessing one at it", async () => {
+    // A probe that failed on a wrong flag would report a working tool as broken.
+    const spawn = vi.fn();
+
+    await expect(
+      probeCli({ ...base, command: "qwen", spawn: spawn as unknown as SpawnPort })
+    ).resolves.toMatchObject({ ok: true });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("reports a tool that is not installed at all", async () => {
+    const spawn = vi.fn();
+
+    await expect(
+      probeCli({ ...base, command: "kimi", spawn: spawn as unknown as SpawnPort })
+    ).resolves.toEqual({ ok: false, code: "command-missing" });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("refuses a program off the allowlist without starting anything", async () => {
+    const spawn = vi.fn();
+
+    await expect(
+      probeCli({ ...base, command: "/bin/sh", spawn: spawn as unknown as SpawnPort })
+    ).resolves.toEqual({ ok: false, code: "command-not-allowed" });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("finds the Windows shim that a bare spawn could not have started", async () => {
+    const child = new FakeChild();
+    const captured: Spawned[] = [];
+    const promise = probeCli({
+      ...base,
+      command: "codex",
+      probe: windows([NPM_SHIM]),
+      spawn: spawnPort(child, captured)
+    });
+
+    child.print("codex-cli 0.147.0");
+    child.close(0);
+
+    await expect(promise).resolves.toMatchObject({ ok: true });
+    expect(captured[0]?.command).toBe("C:\\Windows\\System32\\cmd.exe");
+  });
+
+  it("only names programs this app ships support for", () => {
+    for (const name of Object.keys(CLI_VERSION_ARGS)) {
+      expect(ALLOWED_CLI_PROGRAMS, name).toContain(name);
+    }
+  });
+});
+
 describe("callCli", () => {
   const base = {
     command: "claude",
     prompt: "summarise this",
     cwd: "/tmp/openstrawberry",
-    environment: { PATH: "/usr/bin" }
+    environment: { PATH: "/usr/bin" },
+    probe: POSIX
   };
 
   it("returns what the tool printed", async () => {

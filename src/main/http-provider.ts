@@ -24,6 +24,7 @@
  */
 import {
   buildChatTurn,
+  classifyProviderError,
   dialectFor,
   errorForStatus,
   MAX_PROMPT_LENGTH,
@@ -32,6 +33,7 @@ import {
   REQUEST_TIMEOUT_MS,
   type ChatMessage,
   type ChatOutcome,
+  type ProviderErrorCode,
   type ProviderResult
 } from "../shared/provider-request.js";
 import type { ProviderId } from "../shared/agents.js";
@@ -88,6 +90,50 @@ export interface ProviderTurnOptions {
   readonly temperature?: number | null;
   readonly fetch: FetchPort;
   readonly signal?: AbortSignal;
+}
+
+/**
+ * Bounds an error body.
+ *
+ * Far smaller than the reply cap, because the only thing read out of this is one
+ * short token: a provider that answers a refusal with a megabyte is answering a
+ * question nobody asked.
+ */
+const MAX_ERROR_BYTES = 64 * 1024;
+
+/**
+ * Reads a refusal closely enough to say which refusal it was.
+ *
+ * This is the one place the module reads a body it will not return, and rule 4
+ * at the top of the file still holds in full: what comes back is a code from
+ * this application's own closed set. `classifyProviderError` compares one
+ * machine-readable field against a fixed table and returns nothing that is not
+ * already in that set, so no byte of the provider's text is rendered, logged,
+ * stored, or returned - and a body that cannot be read at all simply leaves the
+ * status code to decide, which is what happened before.
+ *
+ * Reading it at all is the change. Discarding it unread was safe and made every
+ * refusal the same sentence: a retired model id, a request the model would not
+ * accept, and a provider having an outage were one code between them.
+ */
+async function classifyFailure(response: {
+  readonly status: number;
+  readonly body: ReadableStream<Uint8Array> | null;
+}): Promise<ProviderErrorCode> {
+  const fallback = errorForStatus(response.status);
+
+  let parsed: unknown;
+  try {
+    const bytes = await readBoundedStream(response.body, MAX_ERROR_BYTES);
+    if (bytes === null || bytes.byteLength === 0) return fallback;
+    parsed = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+  } catch {
+    // An HTML error page from a gateway, a truncated body, a stream that failed
+    // mid-read. None of them says anything the status has not already said.
+    return fallback;
+  }
+
+  return classifyProviderError(response.status, parsed);
 }
 
 /**
@@ -208,7 +254,7 @@ export async function callProviderTurn(options: ProviderTurnOptions): Promise<Ch
       return { ok: false, code: "network" };
     }
 
-    if (!response.ok) return { ok: false, code: errorForStatus(response.status) };
+    if (!response.ok) return { ok: false, code: await classifyFailure(response) };
 
     const bytes = await readBoundedStream(response.body, MAX_RESPONSE_BYTES);
     if (bytes === null) return { ok: false, code: "too-large" };

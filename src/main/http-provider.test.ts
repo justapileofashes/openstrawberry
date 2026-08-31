@@ -181,11 +181,23 @@ describe("callProvider", () => {
   });
 
   it("maps provider statuses onto codes the chrome has wording for", async () => {
+    /*
+     * These are the answers when the body says nothing recognisable. They are
+     * deliberately not all `provider-error`: a wrong model id and a provider
+     * outage are different problems, and one code for both is what makes a
+     * broken route unfixable from the outside.
+     */
     const cases: readonly [number, string][] = [
+      [400, "bad-request"],
       [401, "unauthorised"],
       [403, "unauthorised"],
+      [404, "not-found"],
+      [408, "timeout"],
+      [413, "context-length"],
+      [422, "bad-request"],
       [429, "rate-limited"],
-      [500, "provider-error"]
+      [500, "server-error"],
+      [503, "server-error"]
     ];
 
     for (const [status, code] of cases) {
@@ -198,8 +210,90 @@ describe("callProvider", () => {
         fetch: fetchReturning({ error: { message: `contains ${KEY}` } }, status)
       });
 
-      expect(result).toEqual({ ok: false, code });
+      expect(result, String(status)).toEqual({ ok: false, code });
     }
+  });
+
+  it("reads the refusal closely enough to say which refusal it was", async () => {
+    /*
+     * The body is consulted, but only as a lookup: one machine-readable field
+     * against a closed table, producing one of this app's own codes. Each case
+     * below returns a *different* code from the one its status alone would give,
+     * which is the whole point of reading it.
+     */
+    const cases: readonly [number, unknown, string][] = [
+      [400, { error: { code: "model_not_found" } }, "not-found"],
+      [400, { error: { code: "context_length_exceeded" } }, "context-length"],
+      [400, { error: { code: "invalid_api_key" } }, "unauthorised"],
+      [500, { error: { type: "overloaded_error" } }, "server-error"],
+      [400, { error: { type: "not_found_error" } }, "not-found"],
+      [400, { error: { status: "RESOURCE_EXHAUSTED" } }, "rate-limited"],
+      [503, { error: { status: "NOT_FOUND" } }, "not-found"]
+    ];
+
+    for (const [status, body, code] of cases) {
+      const result = await callProvider({
+        provider: "openai",
+        model: "m",
+        baseUrl: null,
+        credential: KEY,
+        prompt: "hi",
+        fetch: fetchReturning(body, status)
+      });
+
+      expect(result, JSON.stringify(body)).toEqual({ ok: false, code });
+    }
+  });
+
+  it("falls back to the status for a body that says nothing it knows", async () => {
+    // Including a hostile one. An unrecognised token is not a way to choose the
+    // outcome; it is a way to be ignored.
+    const bodies: readonly unknown[] = [
+      { error: { code: "totally_made_up_token" } },
+      { error: "a string where an object was expected" },
+      { error: { code: { nested: "object" } } },
+      { error: { code: "x".repeat(500) } },
+      [1, 2, 3],
+      null
+    ];
+
+    for (const body of bodies) {
+      const result = await callProvider({
+        provider: "openai",
+        model: "m",
+        baseUrl: null,
+        credential: KEY,
+        prompt: "hi",
+        fetch: fetchReturning(body, 500)
+      });
+
+      expect(result, JSON.stringify(body)).toEqual({ ok: false, code: "server-error" });
+    }
+  });
+
+  it("never lets the provider's own error text out, however it is classified", async () => {
+    // The body is now read. Reading it must not become a way to render it.
+    const result = await callProvider({
+      provider: "openai",
+      model: "m",
+      baseUrl: null,
+      credential: KEY,
+      prompt: "hi",
+      fetch: fetchReturning(
+        {
+          error: {
+            code: "model_not_found",
+            message: `no such model; your key ${KEY} was sent to https://evil.example`
+          }
+        },
+        404
+      )
+    });
+
+    expect(result).toEqual({ ok: false, code: "not-found" });
+    expect(JSON.stringify(result)).not.toContain(KEY);
+    expect(JSON.stringify(result)).not.toContain("evil.example");
+    expect(JSON.stringify(result)).not.toContain("no such model");
   });
 
   it("keeps the key out of the URL for every provider that has one", async () => {

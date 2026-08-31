@@ -48,8 +48,9 @@
  *      carries the endpoint is named in argv; the token inside it is not,
  *      because of rule 3.
  */
+import { existsSync } from "node:fs";
 import { MCP_SERVER_NAME } from "../shared/mcp.js";
-import type { ProviderResult } from "../shared/provider-request.js";
+import type { ProviderErrorCode, ProviderResult } from "../shared/provider-request.js";
 
 /** How long a local tool may run before it is killed. */
 export const CLI_TIMEOUT_MS = 120_000;
@@ -239,6 +240,28 @@ export const CLI_INVOCATIONS: Readonly<Record<string, CliInvocation>> = {
 };
 
 /**
+ * How each program is asked what version it is.
+ *
+ * The cheapest true question there is: it starts the tool, proves the file is
+ * one this machine can execute, and costs no session, no key, and no tokens.
+ *
+ * Same rule as the table above - a program appears here only once the flag has
+ * been checked against the real CLI, because a probe that fails on a wrong flag
+ * would report a working tool as broken, which is worse than not probing. The
+ * four here were each run and each answered with a version and exit 0. For the
+ * rest, finding the executable is the whole check.
+ */
+export const CLI_VERSION_ARGS: Readonly<Record<string, readonly string[]>> = {
+  claude: ["--version"],
+  codex: ["--version"],
+  gemini: ["--version"],
+  opencode: ["--version"]
+};
+
+/** How long a version check may take. Well under the settings dialog's own wait. */
+export const CLI_PROBE_TIMEOUT_MS = 15_000;
+
+/**
  * Whether a program can be handed the browser.
  *
  * Asked before a session is opened, so a route that cannot use one never mints a
@@ -308,6 +331,258 @@ export function isAllowedCommand(command: string): boolean {
   return name.length > 0 && ALLOWED_CLI_PROGRAMS.includes(name);
 }
 
+/* -------------------------------------------------------------------------- */
+/* Finding the program                                                         */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Why this section exists at all.
+ *
+ * `spawn` with `shell: false` on Windows will not start any of these tools, and
+ * the reason is not obvious from either side of the call. npm installs a CLI as
+ * a `.cmd` shim rather than as an executable, and:
+ *
+ *   - `spawn("codex")` fails with ENOENT, because a shell-less spawn does no
+ *     PATHEXT lookup and there is no file called exactly `codex`.
+ *   - `spawn("C:\\...\\codex.cmd")` *throws* EINVAL, because Node refuses to
+ *     start a batch file without a shell - the fix for CVE-2024-27980, where
+ *     `cmd.exe` reparsed arguments the caller believed it had passed safely.
+ *
+ * Both land as `command-failed` with nothing said about which. Measured on a
+ * Windows machine with all four tools installed, only Claude Code started, and
+ * only because its installer ships a real `claude.exe`.
+ *
+ * `shell: true` would fix it and is not available here: it hands the whole
+ * command line back to `cmd.exe` to re-parse, which is exactly what rule 1
+ * refuses. So the program is resolved to a real file first, and a batch shim is
+ * run by naming `cmd.exe` as the program and passing a line this file built and
+ * checked - never by letting Node assemble one.
+ *
+ * Nothing in here runs on macOS or Linux, where a shell-less spawn already does
+ * the right thing: it searches PATH itself and honours a shebang.
+ */
+
+/**
+ * Extensions this app will start, in the order it prefers them.
+ *
+ * Deliberately a fixed list rather than the machine's `PATHEXT`, which also
+ * names `.VBS`, `.JS`, `.WSH`, and `.MSC` - none of which is a thing to launch
+ * because it happened to be sitting on PATH under a supported name. A real
+ * binary is preferred to a shim when both exist, since it needs no interpreter.
+ */
+export const WINDOWS_EXECUTABLE_EXTENSIONS: readonly string[] = [
+  ".exe",
+  ".com",
+  ".cmd",
+  ".bat"
+];
+
+/** The extensions that need `cmd.exe` to run them. */
+const BATCH_EXTENSIONS: readonly string[] = [".cmd", ".bat"];
+
+/**
+ * What this module needs to know about the machine to find a program.
+ *
+ * Injected as one object for the same reason `spawn` is: resolution is most of
+ * the logic here, and a test that cannot vary the platform can only ever check
+ * the platform it happens to run on.
+ */
+export interface ExecutableProbe {
+  /** `process.platform`. Only `win32` changes anything. */
+  readonly platform: string;
+  readonly pathValue: string;
+  /** Where `cmd.exe` is. Falls back to the name, which PATH will resolve. */
+  readonly comspec: string;
+  readonly exists: (candidate: string) => boolean;
+}
+
+/** The real machine, for a caller that has no reason to describe one. */
+export function systemProbe(
+  source: Readonly<Record<string, string | undefined>> = process.env
+): ExecutableProbe {
+  return {
+    platform: process.platform,
+    pathValue: source["PATH"] ?? source["Path"] ?? "",
+    comspec: source["COMSPEC"] ?? "cmd.exe",
+    exists: (candidate) => existsSync(candidate)
+  };
+}
+
+export interface ResolvedExecutable {
+  readonly file: string;
+  /** `batch` is a shim that only `cmd.exe` can start. */
+  readonly kind: "binary" | "batch";
+}
+
+/** Whether a command names a location rather than a program to look up. */
+function isPathLike(command: string): boolean {
+  return command.includes("/") || command.includes("\\");
+}
+
+function extensionOf(file: string): string {
+  const base = file.slice(Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\")) + 1);
+  const dot = base.lastIndexOf(".");
+  return dot <= 0 ? "" : base.slice(dot).toLowerCase();
+}
+
+function join(directory: string, name: string, windows: boolean): string {
+  if (directory.endsWith("\\") || directory.endsWith("/")) return `${directory}${name}`;
+  return `${directory}${windows ? "\\" : "/"}${name}`;
+}
+
+/**
+ * Finds the file a command actually names.
+ *
+ * On Windows this is a PATH search with the extension list above appended,
+ * which is the lookup `cmd.exe` does and a shell-less spawn does not. A command
+ * that already names a directory is not searched for elsewhere - it is a
+ * location the user gave, and looking somewhere else for a program of the same
+ * name would quietly run a different one.
+ *
+ * On every other platform the answer is a plain PATH search with no extensions,
+ * used as *evidence* that a tool is installed rather than to rewrite the spawn:
+ * `execvp` already does this correctly, including for a shebang script, so
+ * substituting a path there would replace working behaviour with this file's
+ * imitation of it.
+ */
+export function resolveExecutable(
+  command: string,
+  probe: ExecutableProbe
+): ResolvedExecutable | null {
+  const named = command.trim();
+  if (named.length === 0) return null;
+
+  const windows = probe.platform === "win32";
+  const separator = windows ? ";" : ":";
+  const extensions = windows ? WINDOWS_EXECUTABLE_EXTENSIONS : [""];
+
+  const directories = isPathLike(named)
+    ? [null]
+    : probe.pathValue.split(separator).filter((entry) => entry.trim().length > 0);
+
+  const kindOf = (file: string): "binary" | "batch" =>
+    BATCH_EXTENSIONS.includes(extensionOf(file)) ? "batch" : "binary";
+
+  for (const directory of directories) {
+    const stem = directory === null ? named : join(directory.trim(), named, windows);
+
+    // A command that already carries a runnable extension is taken as written,
+    // so `claude.cmd` is not searched for as `claude.cmd.exe`.
+    if (windows && WINDOWS_EXECUTABLE_EXTENSIONS.includes(extensionOf(stem))) {
+      if (probe.exists(stem)) return { file: stem, kind: kindOf(stem) };
+      continue;
+    }
+
+    for (const extension of extensions) {
+      const candidate = `${stem}${extension}`;
+      if (probe.exists(candidate)) return { file: candidate, kind: kindOf(candidate) };
+    }
+
+    // A path the user gave that exists with no extension at all: unusual, but a
+    // binary is a binary, and refusing it would be this file being clever about
+    // a file the user pointed at directly.
+    if (windows && directory === null && probe.exists(stem)) {
+      return { file: stem, kind: "binary" };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Characters that would let an argument mean something to `cmd.exe`.
+ *
+ * The line built below is passed verbatim, so nothing Node does will quote
+ * these away. Every value that reaches it is either a constant from the table
+ * above, a model name the validator already restricted to a charset that
+ * contains none of these, or a path this application minted under its own data
+ * directory - so in practice this rejects nothing, and it is here so that
+ * staying true is checked rather than assumed.
+ */
+const CMD_UNSAFE = /["<>|&^%!()\r\n\u0000]/u;
+
+/**
+ * One command line for `cmd.exe /c`, or null if any part of it is unsafe.
+ *
+ * Every token is quoted, including ones with no space in them: unquoted,
+ * `cmd.exe` treats `=`, `,`, and `;` as argument separators when a batch file
+ * forwards `%*`, which is exactly what an npm shim does. The whole line is then
+ * wrapped in one more pair, which is the form `/s` expects - it strips the
+ * outer pair and takes the rest literally.
+ */
+export function windowsCommandLine(
+  file: string,
+  args: readonly string[]
+): string | null {
+  const parts: string[] = [];
+
+  for (const token of [file, ...args]) {
+    if (CMD_UNSAFE.test(token)) return null;
+    parts.push(`"${token}"`);
+  }
+
+  return `"${parts.join(" ")}"`;
+}
+
+/** How a child is actually started, once the machine has been accounted for. */
+export interface SpawnPlan {
+  readonly file: string;
+  readonly args: readonly string[];
+  /**
+   * True when `args` is a pre-built `cmd.exe` line that Node must pass through
+   * untouched. Node's own quoting would escape the quotes this file added.
+   */
+  readonly verbatim: boolean;
+}
+
+export type SpawnPlanOutcome =
+  | { readonly ok: true; readonly plan: SpawnPlan }
+  | { readonly ok: false; readonly code: ProviderErrorCode };
+
+/**
+ * Turns a configured command into something that will actually start.
+ *
+ * The allowlist is applied twice on purpose. Once against what the user
+ * configured, before anything is looked up, and once against the file the
+ * search settled on - because on Windows it is PATH that decides which file a
+ * bare name refers to, and the first check cannot know what that will be.
+ */
+export function spawnPlanFor(
+  command: string,
+  args: readonly string[],
+  probe: ExecutableProbe
+): SpawnPlanOutcome {
+  if (probe.platform !== "win32") {
+    // Unchanged from before this function existed: `execvp` resolves the name.
+    return { ok: true, plan: { file: command, args, verbatim: false } };
+  }
+
+  const resolved = resolveExecutable(command, probe);
+  if (resolved === null) return { ok: false, code: "command-missing" };
+  if (!isAllowedCommand(resolved.file)) return { ok: false, code: "command-not-allowed" };
+
+  if (resolved.kind === "binary") {
+    return { ok: true, plan: { file: resolved.file, args, verbatim: false } };
+  }
+
+  const line = windowsCommandLine(resolved.file, args);
+  if (line === null) return { ok: false, code: "command-not-allowed" };
+
+  /*
+   * `/d` skips any AutoRun command the machine has configured, which would
+   * otherwise run before the tool does. `/s` fixes how the quoted line below is
+   * read. `/c` runs it and exits.
+   */
+  return {
+    ok: true,
+    plan: {
+      file: probe.comspec.length > 0 ? probe.comspec : "cmd.exe",
+      args: ["/d", "/s", "/c", line],
+      verbatim: true
+    }
+  };
+}
+
 /**
  * The environment a child is given.
  *
@@ -349,6 +624,12 @@ export type SpawnPort = (
     readonly env: Record<string, string>;
     readonly shell: false;
     readonly windowsHide: true;
+    /**
+     * Set only when `command` is `cmd.exe` and `args` is a line this module
+     * built and checked. Node would otherwise re-quote it and the shim would
+     * receive the quotes rather than the arguments inside them.
+     */
+    readonly windowsVerbatimArguments?: boolean;
   }
 ) => SpawnedProcess;
 
@@ -373,25 +654,27 @@ export interface CliCallOptions {
    * loop that stops for a person's decision is not a hung one.
    */
   readonly mcpConfigPath?: string | null;
+  /**
+   * The machine to resolve the program against. Defaults to the real one.
+   *
+   * Only Windows uses it, and only to find the file a bare name refers to.
+   */
+  readonly probe?: ExecutableProbe;
 }
 
 /**
  * Runs a local CLI and returns what it printed.
  *
- * Never throws. Every outcome - refused, failed to start, exited badly, timed
- * out, cancelled, silent - is a code the caller turns into wording it holds.
- * stderr is captured to decide success but is deliberately *not* returned: a
- * tool's diagnostics are not something to put in a run log unread, and they can
- * echo whatever was on stdin.
+ * Never throws. Every outcome - refused, missing, failed to start, exited
+ * badly, timed out, cancelled, silent - is a code the caller turns into wording
+ * it holds. stderr is captured to decide success but is deliberately *not*
+ * returned: a tool's diagnostics are not something to put in a run log unread,
+ * and they can echo whatever was on stdin.
  */
 export async function callCli(options: CliCallOptions): Promise<ProviderResult> {
   if (!isAllowedCommand(options.command)) {
     return { ok: false, code: "command-not-allowed" };
   }
-
-  if (options.signal?.aborted === true) return { ok: false, code: "cancelled" };
-
-  const environment = childEnvironment(options.environment ?? process.env);
 
   // A config path is only honoured for a program that has a checked browser
   // invocation, so a caller cannot hand one to a tool that would read it as a
@@ -401,24 +684,130 @@ export async function callCli(options: CliCallOptions): Promise<ProviderResult> 
       ? options.mcpConfigPath
       : null;
 
+  return runChild({
+    command: options.command,
+    /*
+     * argv is the fixed invocation from the table above, which is not assembled
+     * from anything a user typed - the one value that comes from settings is a
+     * model name, and it arrives having already been constrained to characters
+     * that cannot spell a flag.
+     */
+    args: cliArguments(options.command, options.model ?? null, mcpConfigPath),
+    cwd: options.cwd,
+    spawn: options.spawn,
+    // The prompt goes in on stdin. See rule 3.
+    stdin: options.prompt,
+    requireOutput: true,
+    timeoutMs:
+      options.timeoutMs ?? (mcpConfigPath === null ? CLI_TIMEOUT_MS : CLI_BROWSER_TIMEOUT_MS),
+    ...(options.environment === undefined ? {} : { environment: options.environment }),
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+    ...(options.probe === undefined ? {} : { probe: options.probe })
+  });
+}
+
+export interface CliProbeOptions {
+  readonly command: string;
+  readonly cwd: string;
+  readonly spawn: SpawnPort;
+  readonly environment?: Readonly<Record<string, string | undefined>>;
+  readonly signal?: AbortSignal;
+  readonly timeoutMs?: number;
+  readonly probe?: ExecutableProbe;
+}
+
+/**
+ * Checks that a configured program is one this build can actually start.
+ *
+ * This exists because the check it replaces could not fail for the reason that
+ * matters. Asking whether a name is on the allowlist answers a question about
+ * this application's own table, not about the machine - so a tool that is not
+ * installed, or installed in a form a shell-less spawn cannot start, passed.
+ * On Windows that was every tool except Claude Code.
+ *
+ * What makes this safe to run from a settings dialog is the shape of it: there
+ * is no prompt here and no field for one, so the worst it can do is start a
+ * program, read a version, and stop. No session, no key, no tokens. That is why
+ * it is a separate entry point rather than `callCli` with a short prompt.
+ *
+ * Two strengths of answer, and the weaker one is still real. A tool with a
+ * checked version flag is started and has to exit cleanly. A tool without one
+ * is located on disk, which - given the resolution above - is what "this build
+ * can start it" means anyway.
+ */
+export async function probeCli(options: CliProbeOptions): Promise<ProviderResult> {
+  if (!isAllowedCommand(options.command)) {
+    return { ok: false, code: "command-not-allowed" };
+  }
+
+  const versionArgs = CLI_VERSION_ARGS[programName(options.command)];
+  if (versionArgs !== undefined) {
+    return runChild({
+      command: options.command,
+      args: versionArgs,
+      cwd: options.cwd,
+      spawn: options.spawn,
+      // Closed immediately, so a tool that reads stdin does not wait on one.
+      stdin: "",
+      // `--version` prints, but the exit code is the claim being checked.
+      requireOutput: false,
+      timeoutMs: options.timeoutMs ?? CLI_PROBE_TIMEOUT_MS,
+      ...(options.environment === undefined ? {} : { environment: options.environment }),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+      ...(options.probe === undefined ? {} : { probe: options.probe })
+    });
+  }
+
+  const resolved = resolveExecutable(options.command, options.probe ?? systemProbe());
+  if (resolved === null) return { ok: false, code: "command-missing" };
+  if (!isAllowedCommand(resolved.file)) return { ok: false, code: "command-not-allowed" };
+  return { ok: true, text: "" };
+}
+
+interface RunChildOptions {
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly cwd: string;
+  readonly spawn: SpawnPort;
+  /** Written and closed at once. Empty for a call that asks nothing. */
+  readonly stdin: string;
+  /** Whether silence on a clean exit is a failure. */
+  readonly requireOutput: boolean;
+  readonly timeoutMs: number;
+  readonly environment?: Readonly<Record<string, string | undefined>>;
+  readonly signal?: AbortSignal;
+  readonly probe?: ExecutableProbe;
+}
+
+/**
+ * Starts one child and reduces everything it does to a result.
+ *
+ * Shared by the two entry points above so that the rules at the top of this
+ * file - rebuilt environment, no shell, bounded in time and output, killed on
+ * either - are enforced in one place rather than in two that could drift.
+ */
+async function runChild(options: RunChildOptions): Promise<ProviderResult> {
+  if (options.signal?.aborted === true) return { ok: false, code: "cancelled" };
+
+  const environment = childEnvironment(options.environment ?? process.env);
+
+  const planned = spawnPlanFor(
+    options.command,
+    options.args,
+    options.probe ?? systemProbe()
+  );
+  if (!planned.ok) return { ok: false, code: planned.code };
+  const plan = planned.plan;
+
   let child: SpawnedProcess;
   try {
-    /*
-     * The prompt still goes in on stdin. argv is the fixed invocation from the
-     * table above, which is not assembled from anything a user typed - the one
-     * value that comes from settings is a model name, and it arrives having
-     * already been constrained to characters that cannot spell a flag.
-     */
-    child = options.spawn(
-      options.command,
-      cliArguments(options.command, options.model ?? null, mcpConfigPath),
-      {
-        cwd: options.cwd,
-        env: environment,
-        shell: false,
-        windowsHide: true
-      }
-    );
+    child = options.spawn(plan.file, plan.args, {
+      cwd: options.cwd,
+      env: environment,
+      shell: false,
+      windowsHide: true,
+      ...(plan.verbatim ? { windowsVerbatimArguments: true } : {})
+    });
   } catch {
     return { ok: false, code: "command-failed" };
   }
@@ -445,14 +834,10 @@ export async function callCli(options: CliCallOptions): Promise<ProviderResult> 
       }
     };
 
-    const timer = setTimeout(
-      () => {
-        stop();
-        finish({ ok: false, code: "timeout" });
-      },
-      options.timeoutMs ??
-        (mcpConfigPath === null ? CLI_TIMEOUT_MS : CLI_BROWSER_TIMEOUT_MS)
-    );
+    const timer = setTimeout(() => {
+      stop();
+      finish({ ok: false, code: "timeout" });
+    }, options.timeoutMs);
 
     const onAbort = (): void => {
       stop();
@@ -493,12 +878,14 @@ export async function callCli(options: CliCallOptions): Promise<ProviderResult> 
 
       const text = new TextDecoder().decode(bytes).trim();
       finish(
-        text.length > 0 ? { ok: true, text } : { ok: false, code: "no-output" }
+        text.length > 0 || !options.requireOutput
+          ? { ok: true, text }
+          : { ok: false, code: "no-output" }
       );
     });
 
     try {
-      child.stdin.end(options.prompt);
+      child.stdin.end(options.stdin);
     } catch {
       stop();
       finish({ ok: false, code: "command-failed" });
