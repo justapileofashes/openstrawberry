@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   Layers,
+  Plus,
   Route,
   SlidersHorizontal,
   Sparkles,
@@ -18,6 +19,7 @@ import {
 import type { BrowserSnapshot } from "../shared/browser.js";
 import { displayHostname } from "../shared/navigation.js";
 import { tabAccessibleName } from "./browser-chrome.js";
+import { Conversation } from "./Conversation.js";
 import {
   canSubmitTask,
   defaultContextTabIds,
@@ -61,6 +63,12 @@ export function Launcher({
     defaultContextTabIds(browser)
   );
   const [pickerOpen, setPickerOpen] = useState(false);
+  /*
+   * Set when this tab starts a run, cleared by "New". It is what keeps a
+   * finished transcript on screen after the run stops - the answer is the point
+   * of having asked - without a fresh tab inheriting one.
+   */
+  const [openedHere, setOpenedHere] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
 
   const companion = useMemo(() => findActiveCompanion(snapshot), [snapshot]);
@@ -105,11 +113,25 @@ export function Launcher({
 
   const submittable = companion !== null && canSubmitTask(task, status);
 
+  /*
+   * Whether this tab is showing a conversation.
+   *
+   * Not simply "a run exists". `visibleRun` falls back to the most recent run
+   * in the snapshot, so a brand new tab opened days later would arrive already
+   * inside somebody's last conversation instead of at the launcher. A tab shows
+   * a transcript when the run is still going - it needs watching - or when this
+   * tab is the one that started it.
+   */
+  const live =
+    isRunAdvancing(status) || status === "awaiting-approval" || status === "paused";
+  const inChat = run !== null && (live || openedHere);
+
   const submit = useCallback(
     (event: React.FormEvent) => {
       event.preventDefault();
       if (companion === null || !canSubmitTask(task, status)) return;
       void bridge.startRun(companion.id, task.trim(), contextTabIds);
+      setOpenedHere(true);
       setTask("");
     },
     [bridge, companion, task, status, contextTabIds]
@@ -117,19 +139,42 @@ export function Launcher({
 
   return (
     <div className="lx">
-      <div className="lx-stage">
-        <span className="eyebrow lx-eyebrow">Command center</span>
+      {/*
+        One stage, two modes. The composer below is rendered once and never
+        moves in the markup - `data-mode` is what sends the hero away and docks
+        the composer at the foot of a transcript. Two surfaces with a composer
+        each would be two composers to keep in step, and the moment a person
+        pressed send the one they were typing in would be replaced by a
+        different element holding the same text.
+      */}
+      <div className="lx-stage" data-mode={inChat ? "chat" : "hero"}>
+        {inChat ? (
+          <Conversation
+            run={run}
+            agentName={companion?.name ?? "Agent"}
+            onDecide={(approvalId: string, allow: boolean) =>
+              void bridge.resolveApproval(approvalId, allow ? "allow" : "deny")
+            }
+            onRevealTab={(tabId: string) =>
+              void window.openstrawberry.browser.activateTab(tabId)
+            }
+          />
+        ) : (
+          <>
+            <span className="eyebrow lx-eyebrow">Command center</span>
 
-        <h1 className="lx-title">
-          What should your agent <em>take on</em> next?
-        </h1>
+            <h1 className="lx-title">
+              What should your agent <em>take on</em> next?
+            </h1>
 
-        <p className="lx-sub">
-          It reads only the tabs you share, and asks before anything leaves this
-          machine.
-        </p>
+            <p className="lx-sub">
+              It reads only the tabs you share, and asks before anything leaves this
+              machine.
+            </p>
+          </>
+        )}
 
-        {notice !== null && <p className="agent-notice lx-notice">{notice}</p>}
+        {notice !== null && !inChat && <p className="agent-notice lx-notice">{notice}</p>}
 
         <form className="lx-composer glass" onSubmit={submit}>
           <div className="lx-composer-row">
@@ -292,6 +337,26 @@ export function Launcher({
             <span className="lx-strip-gap" />
 
             {/*
+              The way back out of a conversation.
+
+              It only clears what this tab is showing; the run itself is
+              untouched and stays in the snapshot, because a person leaving a
+              transcript is not a person cancelling the work. Offered only once
+              the run has stopped - a live run needs the Stop button beside the
+              composer, and two ways to abandon something would be one too many.
+            */}
+            {inChat && !live && (
+              <button
+                type="button"
+                className="lx-chip"
+                onClick={() => setOpenedHere(false)}
+              >
+                <Plus size={12} strokeWidth={1.5} aria-hidden="true" />
+                <span className="lx-chip-text">New</span>
+              </button>
+            )}
+
+            {/*
               How to submit, unless a run is actually live. The status of a run
               that already finished is not news — it is the recent band's job,
               and echoing "Done" here reads as a verdict on what you are about
@@ -317,8 +382,12 @@ export function Launcher({
         {/*
           What this run would be allowed to read, kept in sight rather than
           behind the count above. It is the panel's whole premise.
+
+          It goes once a run is under way: the grant is fixed at the moment the
+          run started, and a row of checkboxes that no longer changes anything
+          would be offering a decision that has already been taken.
         */}
-        {browser.tabs.length > 0 && (
+        {browser.tabs.length > 0 && !inChat && (
           <div className="lx-sharing" role="group" aria-label="Tabs shared with this run">
             <span className="lx-sharing-label">Sharing</span>
             {browser.tabs.map((tab) => {
@@ -341,7 +410,7 @@ export function Launcher({
           </div>
         )}
 
-        {recent.length > 0 && (
+        {recent.length > 0 && !inChat && (
           <section className="lx-recent" aria-labelledby="lx-recent-head">
             <div className="lx-recent-head">
               <span id="lx-recent-head" className="lx-recent-title">
@@ -353,8 +422,12 @@ export function Launcher({
               {recent.map((entry) => (
                 <li key={entry.id}>
                   {/*
-                    A recent run is a task worth giving again, not a transcript
-                    to reopen — nothing on this surface can show one. Pressing it
+                    A recent run is a task worth giving again rather than a
+                    transcript to reopen. This surface can now show a transcript,
+                    but only of the run it is watching: choosing which past run
+                    is on screen would need the trusted process to publish that
+                    choice, and until it does, offering it here would be a
+                    button that appears to select and does not. Pressing it
                     selects the agent that ran it and puts the task back in the
                     composer, so the next run is one keystroke away.
                   */}
