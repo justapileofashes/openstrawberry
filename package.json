@@ -21,6 +21,7 @@
   "scripts": {
     "postinstall": "install-electron",
     "icon": "electron scripts/render-icon.mjs",
+    "installer:art": "electron scripts/render-installer-art.mjs",
     "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .\"",
     "check": "tsc --noEmit -p tsconfig.main.json && tsc --noEmit -p tsconfig.renderer.json",
     "test": "vitest run --config vitest.config.ts",
@@ -115,6 +116,7 @@
         ]
       }
     },
+    "comment:nsis": "The artwork keys are the whole of what NSIS lets anyone restyle: two BMPs and two ICOs, produced by pnpm installer:art from the same tokens as the app. The buttons, the progress bar and the frame are Win32 common controls and stay the system's. installerSidebar and uninstallerSidebar are only drawn when oneClick is false - they are declared now so that flipping that switch is a one-line change rather than an asset hunt.",
     "nsis": {
       "include": "resources/installer.nsh",
       "oneClick": true,
@@ -126,7 +128,13 @@
       "uninstallDisplayName": "OpenStrawberry",
       "menuCategory": false,
       "runAfterFinish": true,
-      "deleteAppDataOnUninstall": false
+      "deleteAppDataOnUninstall": false,
+      "installerIcon": "resources/installer-icon.ico",
+      "uninstallerIcon": "resources/uninstaller-icon.ico",
+      "installerHeaderIcon": "resources/installer-icon.ico",
+      "installerHeader": "resources/installer-header.bmp",
+      "installerSidebar": "resources/installer-sidebar.bmp",
+      "uninstallerSidebar": "resources/uninstaller-sidebar.bmp"
     },
     "linux": {
       "artifactName": "OpenStrawberry-linux-${arch}.${ext}",
