@@ -206,6 +206,22 @@ export const MEETING_STATE_EVENT = "meeting:state";
  */
 export const WORKFLOW_STATE_EVENT = "workflow:state";
 
+/**
+ * A chrome command the trusted process is asking the renderer to run.
+ *
+ * The only event here that is not a state snapshot, and it exists for one
+ * reason: the right-click menu is a separate window, so an item like "Read this
+ * page" has no way to reach the chrome that owns the reader. Main activates the
+ * tab and then names a command the chrome already has.
+ *
+ * It carries a command *id* and nothing else - no url, no tab, no arguments.
+ * That is deliberate: the renderer looks the id up in the same `switch` the
+ * command palette drives, so this channel can only ask for things a person
+ * could already have asked for, and widening it means adding a command rather
+ * than passing a payload.
+ */
+export const CHROME_COMMAND_EVENT = "chrome:command";
+
 /** Non-secret facts about the running application. */
 export interface ShellInfo {
   readonly platform: string;
@@ -742,6 +758,14 @@ export interface OpenStrawberryBridge {
     /** Available synchronously so first paint does not wait on IPC. */
     readonly platform: string;
     readonly getInfo: () => Promise<ShellInfo>;
+    /**
+     * Commands the trusted process asks this window to run.
+     *
+     * Receive-only, and the id is all that crosses - see
+     * `CHROME_COMMAND_EVENT`. Returns its own unsubscribe, like every other
+     * listener here.
+     */
+    readonly onCommand: (listener: (commandId: string) => void) => () => void;
   };
   readonly window: WindowBridge;
   readonly browser: BrowserBridge;

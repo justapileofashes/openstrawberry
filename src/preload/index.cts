@@ -19,6 +19,7 @@
 import electron = require("electron");
 import type {
   AGENT_STATE_EVENT as AgentStateEvent,
+  CHROME_COMMAND_EVENT as ChromeCommandEvent,
   BROWSER_STATE_EVENT as BrowserStateEvent,
   CompanionDraft,
   DOWNLOAD_STATE_EVENT as DownloadStateEvent,
@@ -192,6 +193,7 @@ const PLAN_EVENT: typeof PlanStateEvent = "plan:state";
 const UPDATE_EVENT: typeof UpdateStateEvent = "update:state-changed";
 const MEETING_STATE: typeof MeetingStateEvent = "meeting:state";
 const WORKFLOW_EVENT: typeof WorkflowStateEvent = "workflow:state";
+const CHROME_COMMAND: typeof ChromeCommandEvent = "chrome:command";
 
 async function snapshotCall(channel: string, payload?: unknown): Promise<BrowserSnapshot> {
   return (await electron.ipcRenderer.invoke(channel, payload)) as BrowserSnapshot;
@@ -221,7 +223,19 @@ const api: OpenStrawberryBridge = {
   shell: {
     platform: process.platform,
     getInfo: async (): Promise<ShellInfo> =>
-      (await electron.ipcRenderer.invoke(CHANNEL.shellInfo)) as ShellInfo
+      (await electron.ipcRenderer.invoke(CHANNEL.shellInfo)) as ShellInfo,
+    /*
+     * Receive-only, and a string is all that arrives. The renderer resolves it
+     * against the commands it already has, so this channel cannot ask for
+     * anything a person could not have asked for from the palette.
+     */
+    onCommand: (listener: (commandId: string) => void): (() => void) => {
+      const handler = (_event: unknown, commandId: unknown): void => {
+        if (typeof commandId === "string") listener(commandId);
+      };
+      electron.ipcRenderer.on(CHROME_COMMAND, handler);
+      return () => electron.ipcRenderer.removeListener(CHROME_COMMAND, handler);
+    }
   },
   window: {
     getState: async (): Promise<WindowState> =>

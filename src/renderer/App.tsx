@@ -911,6 +911,17 @@ export function App(): React.JSX.Element {
     setAddress(current === null || current.url === BLANK_PAGE ? "" : current.url);
   }, [current, addressEdited]);
 
+  /*
+   * Commands from the trusted process.
+   *
+   * The right-click menu lives in a window of its own and cannot reach the
+   * chrome, so an item like "Read this page" arrives here as a command id and
+   * goes through exactly the same dispatcher the palette uses. Main activates
+   * the tab first, which is why nothing about the target crosses: by the time
+   * this fires, the tab in question is the current one.
+   */
+  useEffect(() => window.openstrawberry.shell.onCommand(runCommand), [runCommand]);
+
   const handleBounds = useCallback(
     (paneId: BrowserPaneId, rect: DOMRect) => {
       const viewport = viewportFromRect(rect);

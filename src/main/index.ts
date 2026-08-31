@@ -15,6 +15,7 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import {
   AGENT_STATE_EVENT,
+  CHROME_COMMAND_EVENT,
   BROWSER_STATE_EVENT,
   DOWNLOAD_STATE_EVENT,
   IPC_CHANNELS,
@@ -274,6 +275,25 @@ function performContextAction(
        * there is one answer to where a non-URL address goes, and it lives there.
        */
       browser.searchInNewTab(params.selectionText);
+      return;
+
+    /*
+     * The two that need the chrome to act.
+     *
+     * The tab is activated first and the command carries no target, so the
+     * renderer acts on the page the menu was opened over without this channel
+     * having to name it. Both are local: the reader extracts in this process,
+     * and sharing a tab only opens the panel with it selected - the run still
+     * has to be typed and sent.
+     */
+    case "share-tab":
+      browser.activateTab(tabId);
+      sendToRenderer(CHROME_COMMAND_EVENT, "tools.agents");
+      return;
+
+    case "read-page":
+      browser.activateTab(tabId);
+      sendToRenderer(CHROME_COMMAND_EVENT, "tools.reader");
       return;
   }
 }

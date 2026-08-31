@@ -28,11 +28,17 @@
  *      own section rather than beside Copy, where it could be hit on the way
  *      past.
  *
- * The menu is deliberately narrower than the design that preceded it. Sharing a
- * tab with an agent, taking rows off a page, and opening the reader all belong
- * here eventually, and none is listed yet: each needs the chrome renderer to act
- * as well as the trusted process, and a menu item that does nothing when clicked
- * is worse than one that is absent.
+ * Sharing a tab and opening the reader need the chrome renderer to act as well
+ * as the trusted process, which is what `CHROME_COMMAND_EVENT` is for: main
+ * activates the tab and names a command the chrome already has.
+ *
+ * One item from the design is still missing, and deliberately. Taking rows off
+ * a page needs a reviewed schema - the columns a person agreed to collect - and
+ * there is no ad-hoc path to one. Offering it here would either invent a
+ * dataset shape nobody reviewed, which is the thing `extraction.ts` exists to
+ * prevent, or open the workflows panel and leave the page behind, which is not
+ * what the item says. It belongs here once a workflow can be composed from a
+ * page rather than only from the panel.
  */
 
 import { isAllowedUrl } from "./navigation.js";
@@ -48,7 +54,9 @@ export type ContextAction =
   | "cut"
   | "paste"
   | "select-all"
-  | "search-selection";
+  | "search-selection"
+  | "share-tab"
+  | "read-page";
 
 export interface ContextMenuItem {
   readonly action: ContextAction;
@@ -226,6 +234,21 @@ export function contextMenuFor(target: ContextTarget): ContextMenuModel {
         accelerator: "Alt →"
       },
       { action: "reload", label: "Reload", enabled: true, accelerator: "Ctrl R" }
+    ]
+  });
+
+  /*
+   * The two things this browser can do that another cannot, and the reason a
+   * right-click here is worth designing rather than inheriting.
+   *
+   * Neither sends anything on its own. "Share this tab" opens the agent panel
+   * with this tab as the one it would read - the run still has to be typed and
+   * sent - and the reader is entirely local.
+   */
+  sections.push({
+    items: [
+      { action: "share-tab", label: "Share this tab with an agent", enabled: true },
+      { action: "read-page", label: "Read this page", enabled: true, accelerator: "Ctrl E" }
     ]
   });
 

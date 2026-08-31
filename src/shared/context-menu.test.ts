@@ -211,8 +211,28 @@ describe("contextMenuFor", () => {
     const firstAction = withLink.sections[0]?.items[0]?.action;
     expect(firstAction).toBe("open-link-new-tab");
 
-    // The page section is last in every menu.
-    const last = withLink.sections.at(-1)?.items.map((i) => i.action);
-    expect(last).toContain("reload");
+    // Navigation, then the two things this browser can do that another cannot.
+    // The agent section is last in every menu, so it is never what the cursor
+    // lands on by accident on the way to Reload.
+    const sections = withLink.sections.map((section) => section.items.map((i) => i.action));
+    const navigation = sections.findIndex((actions) => actions.includes("reload"));
+    const agent = sections.findIndex((actions) => actions.includes("share-tab"));
+
+    expect(navigation).toBeGreaterThanOrEqual(0);
+    expect(agent).toBe(sections.length - 1);
+    expect(agent).toBeGreaterThan(navigation);
+  });
+
+  it("always offers the reader and sharing, whatever was right-clicked", () => {
+    for (const target_ of [
+      target(),
+      target({ linkUrl: "https://example.com" }),
+      target({ selectionText: "hi" }),
+      target({ isEditable: true })
+    ]) {
+      const actions = actionsOn(contextMenuFor(target_));
+      expect(actions).toContain("read-page");
+      expect(actions).toContain("share-tab");
+    }
   });
 });
