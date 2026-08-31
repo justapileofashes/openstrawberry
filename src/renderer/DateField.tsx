@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 
 import {
@@ -10,6 +11,7 @@ import {
   todayLocal,
   WEEKDAY_INITIALS
 } from "../shared/calendar.js";
+import { usePopover } from "./usePopover.js";
 
 /**
  * A date field with a calendar drawn in this window.
@@ -44,7 +46,13 @@ export function DateField({
   }));
 
   const hostRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
   const popId = useId();
+
+  // Portalled: the meetings list scrolls, and a scroll container clips an
+  // absolutely-positioned child.
+  const placement = usePopover({ open, triggerRef, panelRef: popRef });
 
   useEffect(() => {
     if (!open) return;
@@ -62,6 +70,8 @@ export function DateField({
     const onPointerDown = (event: PointerEvent): void => {
       const target = event.target;
       if (target instanceof Node && hostRef.current?.contains(target) === true) return;
+      // Portalled out of the host, so the panel needs its own check.
+      if (target instanceof Node && popRef.current?.contains(target) === true) return;
       setOpen(false);
     };
 
@@ -80,6 +90,7 @@ export function DateField({
       <button
         type="button"
         className="dt-trigger"
+        ref={triggerRef}
         disabled={disabled}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -91,8 +102,21 @@ export function DateField({
         <CalendarDays size={13} strokeWidth={1.6} aria-hidden="true" />
       </button>
 
-      {open && !disabled && (
-        <div className="dt-pop glass" id={popId} role="dialog" aria-label={label}>
+      {open &&
+        !disabled &&
+        createPortal(
+          <div
+            className="dt-pop glass"
+            id={popId}
+            role="dialog"
+            aria-label={label}
+            ref={popRef}
+            style={{
+              top: placement?.top ?? 0,
+              left: placement?.left ?? 0,
+              visibility: placement === null ? "hidden" : undefined
+            }}
+          >
           <div className="dt-month">
             <button
               type="button"
@@ -142,8 +166,9 @@ export function DateField({
               </button>
             ))}
           </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

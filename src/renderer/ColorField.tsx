@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Pipette } from "lucide-react";
 
 import {
@@ -11,6 +12,7 @@ import {
   type Hsv
 } from "../shared/color.js";
 import { useFocusTrap } from "./focus-trap.js";
+import { usePopover } from "./usePopover.js";
 
 /**
  * The colour control, with its own popover instead of the platform dialog.
@@ -48,11 +50,17 @@ export function ColorField({
   const [hue, setHue] = useState(() => toHsv(parseHex(value) ?? { r: 0, g: 0, b: 0 }).h);
 
   const hostRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   const fieldRef = useRef<HTMLDivElement>(null);
   const popId = useId();
 
   useFocusTrap(popRef);
+
+  // Portalled: the settings panel scrolls, and a scroll container clips an
+  // absolutely-positioned child. Anchored to the trigger's right edge, since
+  // the control sits at the end of its row.
+  const placement = usePopover({ open, triggerRef, panelRef: popRef, align: "end" });
 
   const hsv = useMemo<Hsv>(() => {
     const rgb = parseHex(value);
@@ -81,6 +89,8 @@ export function ColorField({
     const onPointerDown = (event: PointerEvent): void => {
       const target = event.target;
       if (target instanceof Node && hostRef.current?.contains(target) === true) return;
+      // The popover is portalled out of the host, so it needs its own check.
+      if (target instanceof Node && popRef.current?.contains(target) === true) return;
       setOpen(false);
     };
 
@@ -171,6 +181,7 @@ export function ColorField({
       <button
         type="button"
         className="cp-trigger"
+        ref={triggerRef}
         disabled={disabled}
         aria-label={`${label}, ${swatch}`}
         aria-haspopup="dialog"
@@ -182,8 +193,21 @@ export function ColorField({
         <code>{swatch}</code>
       </button>
 
-      {open && !disabled && (
-        <div className="cp-pop glass" id={popId} role="dialog" aria-label={label} ref={popRef}>
+      {open &&
+        !disabled &&
+        createPortal(
+          <div
+            className="cp-pop glass"
+            id={popId}
+            role="dialog"
+            aria-label={label}
+            ref={popRef}
+            style={{
+              top: placement?.top ?? 0,
+              left: placement?.left ?? 0,
+              visibility: placement === null ? "hidden" : undefined
+            }}
+          >
           <div
             className="cp-field"
             ref={fieldRef}
@@ -263,8 +287,9 @@ export function ColorField({
               ))}
             </div>
           </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

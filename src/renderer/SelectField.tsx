@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
 
 import { isTypeaheadKey, nextOptionIndex, TYPEAHEAD_RESET_MS, typeaheadIndex } from "./listbox.js";
+import { usePopover } from "./usePopover.js";
 
 export interface SelectOption<T extends string> {
   readonly value: T;
@@ -35,13 +37,14 @@ export function SelectField<T extends string>({
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
-  const [above, setAbove] = useState(false);
 
   const hostRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const typed = useRef<{ buffer: string; at: number }>({ buffer: "", at: 0 });
   const listId = useId();
+
+  const placement = usePopover({ open, triggerRef, panelRef: listRef, align: "stretch" });
 
   const selected = options.findIndex((option) => option.value === value);
   const current = options[selected];
@@ -62,17 +65,7 @@ export function SelectField<T extends string>({
     [close, onChange, options]
   );
 
-  /*
-   * Which way the list opens is decided when it opens, from the space actually
-   * below the trigger. Deciding it in CSS is not possible, and deciding it once
-   * at mount would be wrong the moment the panel scrolls.
-   */
   const openList = useCallback((): void => {
-    const box = triggerRef.current?.getBoundingClientRect();
-    if (box !== undefined) {
-      const room = window.innerHeight - box.bottom;
-      setAbove(room < 220 && box.top > room);
-    }
     setActive(selected);
     setOpen(true);
   }, [selected]);
@@ -83,6 +76,9 @@ export function SelectField<T extends string>({
     const onPointerDown = (event: PointerEvent): void => {
       const target = event.target;
       if (target instanceof Node && hostRef.current?.contains(target) === true) return;
+      // The list is portalled out of the host, so it needs its own check: a
+      // click on an option would otherwise read as a click outside.
+      if (target instanceof Node && listRef.current?.contains(target) === true) return;
       close(false);
     };
     window.addEventListener("pointerdown", onPointerDown);
@@ -162,31 +158,47 @@ export function SelectField<T extends string>({
         <ChevronDown size={13} strokeWidth={1.6} aria-hidden="true" />
       </button>
 
-      {open && (
-        <div
-          className="sel-list glass"
-          id={listId}
-          role="listbox"
-          aria-label={label}
-          ref={listRef}
-          data-above={above ? "" : undefined}
-        >
-          {options.map((option, index) => (
-            <div
-              key={option.value}
-              role="option"
-              aria-selected={option.value === value}
-              className="sel-option"
-              data-active={index === active ? "" : undefined}
-              onPointerEnter={() => setActive(index)}
-              onClick={() => commit(index)}
-            >
-              <span>{option.label}</span>
-              {option.value === value && <Check size={13} strokeWidth={2} aria-hidden="true" />}
-            </div>
-          ))}
-        </div>
-      )}
+      {/*
+        Portalled to the document rather than nested in the field. Every place
+        this control is used sits inside something with `overflow-y: auto` - the
+        provider dialog's body, the settings panel, the meetings list - and an
+        absolutely-positioned panel is clipped by its scroll container. The
+        native popup escaped the window entirely; this is how that is kept.
+      */}
+      {open &&
+        createPortal(
+          <div
+            className="sel-list glass"
+            id={listId}
+            role="listbox"
+            aria-label={label}
+            ref={listRef}
+            data-above={placement?.above === true ? "" : undefined}
+            style={{
+              top: placement?.top ?? 0,
+              left: placement?.left ?? 0,
+              width: triggerRef.current?.offsetWidth,
+              maxHeight: placement?.maxHeight,
+              visibility: placement === null ? "hidden" : undefined
+            }}
+          >
+            {options.map((option, index) => (
+              <div
+                key={option.value}
+                role="option"
+                aria-selected={option.value === value}
+                className="sel-option"
+                data-active={index === active ? "" : undefined}
+                onPointerEnter={() => setActive(index)}
+                onClick={() => commit(index)}
+              >
+                <span>{option.label}</span>
+                {option.value === value && <Check size={13} strokeWidth={2} aria-hidden="true" />}
+              </div>
+            ))}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

@@ -1939,13 +1939,20 @@ input[type="radio"]:disabled:checked {
   white-space: nowrap;
 }
 
+/*
+ * Fixed, not absolute, and portalled to the document.
+ *
+ * Every field using this control sits inside something that scrolls - the
+ * provider dialog's body, the settings panel, the meetings list - and an
+ * absolutely-positioned panel is clipped by its scroll container. `top` and
+ * `left` are written by the component from the trigger's viewport rect.
+ *
+ * The z-index clears the dialog scrim, which is the highest thing the chrome
+ * puts on screen; a popover opened from inside a dialog has to sit over it.
+ */
 .sel-list {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: calc(100% + var(--s-1));
-  z-index: 40;
-  max-height: 208px;
+  position: fixed;
+  z-index: 90;
   overflow-y: auto;
   padding: var(--s-1);
   border-radius: var(--r-md);
@@ -1953,11 +1960,8 @@ input[type="radio"]:disabled:checked {
   transform-origin: top center;
 }
 
-/* Flipped when the field is near the bottom of the window. A drawn list cannot
-   leave the frame the way the platform's popup could. */
+/* Flipped when the field is near the bottom of the window. */
 .sel-list[data-above] {
-  top: auto;
-  bottom: calc(100% + var(--s-1));
   transform-origin: bottom center;
 }
 
@@ -2044,11 +2048,10 @@ input[type="radio"]:disabled:checked {
   white-space: nowrap;
 }
 
+/* Fixed and portalled, for the reason given above `.sel-list`. */
 .dt-pop {
-  position: absolute;
-  left: 0;
-  top: calc(100% + var(--s-2));
-  z-index: 40;
+  position: fixed;
+  z-index: 90;
   width: 232px;
   padding: var(--s-3);
   border-radius: var(--r-md);
@@ -2252,11 +2255,10 @@ input[type="radio"]:disabled:checked {
  * Right-anchored: the control sits at the end of a settings row, and a popover
  * hung from its left edge would leave the panel.
  */
+/* Fixed and portalled, for the reason given above `.sel-list`. */
 .cp-pop {
-  position: absolute;
-  top: calc(100% + var(--s-2));
-  right: 0;
-  z-index: 40;
+  position: fixed;
+  z-index: 90;
   width: 260px;
   padding: var(--s-3);
   border-radius: var(--r-lg);

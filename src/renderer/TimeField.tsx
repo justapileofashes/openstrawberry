@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Clock } from "lucide-react";
 
 import { formatClock, HOURS, QUARTER_MINUTES } from "../shared/calendar.js";
+import { usePopover } from "./usePopover.js";
 
 /**
  * A time field with its own two-column popover.
@@ -27,7 +29,12 @@ export function TimeField({
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const hostRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
   const popId = useId();
+
+  // Portalled, for the same reason as the others: the workflow form scrolls.
+  const placement = usePopover({ open, triggerRef, panelRef: popRef });
 
   const hour = Math.floor(minuteOfDay / 60);
   const minute = minuteOfDay % 60;
@@ -41,6 +48,8 @@ export function TimeField({
     const onPointerDown = (event: PointerEvent): void => {
       const target = event.target;
       if (target instanceof Node && hostRef.current?.contains(target) === true) return;
+      // Portalled out of the host, so the panel needs its own check.
+      if (target instanceof Node && popRef.current?.contains(target) === true) return;
       setOpen(false);
     };
 
@@ -68,6 +77,7 @@ export function TimeField({
       <button
         type="button"
         className="dt-trigger"
+        ref={triggerRef}
         disabled={disabled}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -79,8 +89,21 @@ export function TimeField({
         <Clock size={13} strokeWidth={1.6} aria-hidden="true" />
       </button>
 
-      {open && !disabled && (
-        <div className="dt-pop dt-pop-time glass" id={popId} role="dialog" aria-label={label}>
+      {open &&
+        !disabled &&
+        createPortal(
+          <div
+            className="dt-pop dt-pop-time glass"
+            id={popId}
+            role="dialog"
+            aria-label={label}
+            ref={popRef}
+            style={{
+              top: placement?.top ?? 0,
+              left: placement?.left ?? 0,
+              visibility: placement === null ? "hidden" : undefined
+            }}
+          >
           <div className="dt-col" ref={hourColumn} role="listbox" aria-label="Hour">
             {HOURS.map((value) => (
               <button
@@ -112,8 +135,9 @@ export function TimeField({
               </button>
             ))}
           </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
