@@ -339,6 +339,32 @@ The practical consequence: **macOS now requires the Apple Developer Program**
 regardless of channel. Homebrew was the last unsigned-friendly route on that
 platform and it has shut.
 
+### Publishing the tap
+
+A cask is consumed from a tap, not from a URL, and no tap exists yet. Creating
+one is three steps, and only the last is blocked:
+
+1. Create a repository named **`justapileofashes/homebrew-tap`**. The
+   `homebrew-` prefix is required — it is what lets `brew tap
+   justapileofashes/tap` resolve, with the prefix dropped in the command.
+2. Put the generated cask at `Casks/openstrawberry.rb` in it. The macOS runner
+   writes that file on every tagged release; copy it in, or give the release
+   workflow a token for the tap repository and have it open a pull request.
+3. Notarise. Until then `brew install --cask openstrawberry` fails the Gatekeeper
+   check whatever the tap contains, so publishing the tap before notarising
+   advertises an install that cannot complete.
+
+Once notarised, the install is:
+
+```bash
+brew tap justapileofashes/tap
+brew install --cask openstrawberry
+```
+
+Submitting to `homebrew-cask` itself is a separate question and a later one: it
+carries notability requirements a new project will not meet, and an own tap has
+none.
+
 ## Rules
 
 - Never commit a built binary.
