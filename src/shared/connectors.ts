@@ -38,6 +38,7 @@
 
 import type { CellValue, ExtractedRow, ExtractionSchema } from "./extraction.js";
 import {
+  isSafeObjectKey,
   requireArray,
   requireIdentifier,
   requireOneOf,
@@ -169,6 +170,37 @@ export interface ConnectorActionDraft {
  * deleted column becoming a field that silently sends nothing. The alternative -
  * discovering it at write time - means finding out from the destination.
  */
+/**
+ * A destination field name, checked for what it is actually used as.
+ *
+ * Every field name here becomes an object key: `mapRow` writes one, `diffFields`
+ * reads one back off the existing record, and `matchesOn` compares two. A plain
+ * object answers for the names on `Object.prototype` as well as its own, so
+ * without this check a field called `constructor` produces three wrong answers
+ * in a row - a write that lands on an inherited name, a diff whose `before` is a
+ * function, and, worst, a match: `record.fields.constructor` and
+ * `reference.fields.constructor` are the same function for every pair of records
+ * in existence, so `matchesOn` reports two unrelated rows as the same one and a
+ * `create-or-update` writes into somebody else's record.
+ *
+ * The names are refused rather than escaped. A field genuinely called
+ * `constructor` in a destination system is rare enough that refusing it is a
+ * smaller cost than any of the above, and saying so plainly is better than
+ * quietly renaming a user's field.
+ */
+function requireDestinationField(value: string): string {
+  const field = value.trim();
+  if (field.length === 0 || field.length > MAX_DESTINATION_FIELD_LENGTH) {
+    throw new ConnectorError("A mapping must name a destination field.");
+  }
+  if (!isSafeObjectKey(field)) {
+    throw new ConnectorError(
+      "A destination field may not be named __proto__, constructor, or prototype."
+    );
+  }
+  return field;
+}
+
 export function createConnectorAction(
   draft: ConnectorActionDraft,
   schema: ExtractionSchema
@@ -196,10 +228,7 @@ export function createConnectorAction(
       throw new ConnectorError("A mapping names a column that is not in this dataset.");
     }
 
-    const destinationField = mapping.destinationField.trim();
-    if (destinationField.length === 0 || destinationField.length > MAX_DESTINATION_FIELD_LENGTH) {
-      throw new ConnectorError("A mapping must name a destination field.");
-    }
+    const destinationField = requireDestinationField(mapping.destinationField);
     // Two columns writing the same field is a silent overwrite whose winner
     // depends on iteration order.
     if (destinations.has(destinationField)) {
@@ -214,10 +243,25 @@ export function createConnectorAction(
     ? (draft.writeMode as WriteMode)
     : "create-only";
 
-  const matchRule = draft.matchRule ?? null;
-  if (matchRule !== null && !columnIds.has(matchRule.sourceColumnId)) {
+  /*
+   * The match rule's own destination field went unchecked entirely, which is
+   * where this mattered most: it is the name `matchesOn` compares two records
+   * on, so it decides which existing record an update lands in. It is rebuilt
+   * here through the same validator the mappings use, rather than carried over
+   * from the draft.
+   */
+  const draftMatchRule = draft.matchRule ?? null;
+  if (draftMatchRule !== null && !columnIds.has(draftMatchRule.sourceColumnId)) {
     throw new ConnectorError("The matching rule names a column that is not in this dataset.");
   }
+
+  const matchRule: MatchRule | null =
+    draftMatchRule === null
+      ? null
+      : {
+          sourceColumnId: draftMatchRule.sourceColumnId,
+          destinationField: requireDestinationField(draftMatchRule.destinationField)
+        };
 
   /*
    * The refusal that matters most in this file. Without a rule for recognising

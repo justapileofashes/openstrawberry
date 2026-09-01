@@ -57,6 +57,61 @@ function rowsFrom(values: readonly Record<string, unknown>[]) {
   ).rows;
 }
 
+describe("destination fields as object keys", () => {
+  /*
+   * A destination field is not just a label: it becomes an object key in three
+   * places, and a plain object answers for the names on `Object.prototype` as
+   * well as its own. The third of these is the one with teeth.
+   */
+  const DANGEROUS = ["__proto__", "constructor", "prototype"];
+
+  it("refuses a mapping whose destination field is a prototype name", () => {
+    for (const name of DANGEROUS) {
+      expect(() =>
+        action({ mappings: [{ sourceColumnId: "email", destinationField: name }] }),
+        name
+      ).toThrow(ConnectorError);
+    }
+  });
+
+  it("refuses a match rule whose destination field is a prototype name", () => {
+    /*
+     * The match rule decides *which* existing record an update lands in, and its
+     * destination field was not validated at all. With `constructor`,
+     * `record.fields.constructor` is the same function for every record in
+     * existence, so two unrelated rows compare equal and a `create-or-update`
+     * writes into somebody else's record.
+     */
+    for (const name of DANGEROUS) {
+      expect(
+        () =>
+          action({
+            writeMode: "create-or-update",
+            matchRule: { sourceColumnId: "email", destinationField: name }
+          }),
+        name
+      ).toThrow(ConnectorError);
+    }
+  });
+
+  it("still accepts an ordinary field name that merely contains one", () => {
+    // The refusal is on the exact name, not on a substring: "Constructor Notes"
+    // is a perfectly ordinary column in somebody's CRM.
+    expect(() =>
+      action({ mappings: [{ sourceColumnId: "email", destinationField: "Constructor Notes" }] })
+    ).not.toThrow();
+    expect(() =>
+      action({ mappings: [{ sourceColumnId: "email", destinationField: "prototype_id" }] })
+    ).not.toThrow();
+  });
+
+  it("trims before deciding, so whitespace cannot smuggle one through", () => {
+    expect(() =>
+      action({ mappings: [{ sourceColumnId: "email", destinationField: "  __proto__  " }] })
+    ).toThrow(ConnectorError);
+  });
+});
+
 describe("action construction", () => {
   it("refuses a mapping naming a column that is not in the dataset", () => {
     expect(() =>

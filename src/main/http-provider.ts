@@ -256,7 +256,31 @@ export async function callProviderTurn(options: ProviderTurnOptions): Promise<Ch
 
     if (!response.ok) return { ok: false, code: await classifyFailure(response) };
 
-    const bytes = await readBoundedStream(response.body, MAX_RESPONSE_BYTES);
+    /*
+     * The body is a second place the request can fail, and it was the one place
+     * this function could still throw.
+     *
+     * Headers arriving is not the request completing. A provider that answers
+     * 200 and then drops the connection, a run cancelled while the reply is
+     * still streaming, and the read timing out all reject inside
+     * `readBoundedStream` rather than at the `fetch` above - so they escaped the
+     * catch that was written for exactly them, and the "never throws" promise at
+     * the top of this file was true only for a body that arrived whole.
+     *
+     * Every caller happens to wrap this, so nothing crashed; what was lost was
+     * which failure it had been. A cancelled run reported the same code as a
+     * provider having an outage. The same three questions the fetch catch asks
+     * are asked here, in the same order and for the same reasons.
+     */
+    let bytes: Uint8Array | null;
+    try {
+      bytes = await readBoundedStream(response.body, MAX_RESPONSE_BYTES);
+    } catch {
+      if (options.signal?.aborted === true) return { ok: false, code: "cancelled" };
+      if (controller.signal.aborted) return { ok: false, code: "timeout" };
+      return { ok: false, code: "network" };
+    }
+
     if (bytes === null) return { ok: false, code: "too-large" };
     if (bytes.byteLength === 0) return { ok: false, code: "malformed-reply" };
 

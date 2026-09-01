@@ -1,4 +1,4 @@
-﻿# Architecture
+# Architecture
 
 OpenStrawberry is an Electron application with a hardened boundary between a
 trusted native process and an untrusted presentation layer.
@@ -74,8 +74,8 @@ name, so the surface can only grow by someone adding a function here on purpose.
 | `meetings` | Import, extract, review, draft, export, delete |
 | `workflows` | The library, arming against a reviewed version, runs, approvals, and saving a result |
 
-The groups whose state changes without the renderer asking â€” `window`,
-`browser`, `agents`, `downloads`, `tracking`, `plans`, `updates`, `meetings`, `workflows` â€” also push a
+The groups whose state changes without the renderer asking — `window`,
+`browser`, `agents`, `downloads`, `tracking`, `plans`, `updates`, `meetings`, `workflows` — also push a
 snapshot on a state event, so the chrome re-renders from one authority rather
 than polling. The rest change only in response to a call and return the new
 state from it.
@@ -89,9 +89,9 @@ app-owned persistent partition `persist:openstrawberry-default`.
 
 The original specification named `BrowserView`. Electron has deprecated that
 class since version 29 in favour of `WebContentsView`. OpenStrawberry uses the
-supported successor: the architecture is identical â€” native views owned by the
+supported successor: the architecture is identical — native views owned by the
 trusted process, sandboxed, session-partitioned, positioned by the main process
-from renderer-reported bounds â€” without building on an API scheduled for
+from renderer-reported bounds — without building on an API scheduled for
 removal.
 
 ### Layout
@@ -141,7 +141,7 @@ unconditional removal from a late handler.
 ## Navigation policy
 
 [`src/shared/navigation.ts`](../src/shared/navigation.ts) is the single
-authority. HTTP(S) is allowed, plus exactly `about:blank` â€” compared exactly, so
+authority. HTTP(S) is allowed, plus exactly `about:blank` — compared exactly, so
 `about:blank#x` and `about:srcdoc` are refused. URLs carrying embedded
 credentials are refused because they are a phishing staple and would otherwise
 be carried into history and session restore.
@@ -164,7 +164,7 @@ a request.
 
 Request *shaping* lives in
 [`src/shared/provider-request.ts`](../src/shared/provider-request.ts), which
-never receives a credential â€” the trusted process adds the header immediately
+never receives a credential — the trusted process adds the header immediately
 before sending. That split is why a shaping bug cannot become a credential leak.
 
 Sixteen providers are supported across the two transports:
@@ -179,7 +179,7 @@ though a person were about to sit in front of it: it loads the MCP servers,
 skills, plugins, hooks, and project memory its user configured, mounts its whole
 built-in tool set, and then runs an agentic loop that resends all of it every
 turn. This adapter hands over one prompt and reads back one block of text, so
-none of that is reachable â€” it is context the user pays for and never sees.
+none of that is reachable — it is context the user pays for and never sees.
 `CLI_INVOCATIONS` in
 [`src/main/cli-provider.ts`](../src/main/cli-provider.ts) therefore holds a fixed
 argv per program asking for exactly what the adapter uses: one non-interactive
@@ -188,7 +188,7 @@ against the installed Claude Code,
 that is 4,788 tokens of context rather than 28,214, and one turn rather than as
 many as the tool decides to take. Only tools whose flags have been checked
 against the real CLI have an entry; a program without one is spawned bare, as
-before, because a guessed flag does not make a route cheaper â€” it makes it exit
+before, because a guessed flag does not make a route cheaper — it makes it exit
 non-zero before doing any work.
 
 ### Agents and the browser
@@ -283,8 +283,8 @@ The two routes reach that shared floor differently, because they have to:
 
 | Route | How it gets the browser |
 |---|---|
-| Local CLI | [`src/main/mcp-server.ts`](../src/main/mcp-server.ts) â€” a separate process cannot be handed an object, so it is handed a socket. The Model Context Protocol over loopback HTTP, spoken by hand rather than through the reference SDK, whose HTTP framework, CORS layer, rate limiter and OAuth client would all be surface on a port this app binds precisely to have as little as possible |
-| HTTP provider | [`src/main/browser-agent.ts`](../src/main/browser-agent.ts) â€” a model behind an API key will ask for a tool but cannot make the next request itself, so the loop runs in this process: tools go out with the request, a reply asking for one is executed, and the answer goes back on the next turn |
+| Local CLI | [`src/main/mcp-server.ts`](../src/main/mcp-server.ts) — a separate process cannot be handed an object, so it is handed a socket. The Model Context Protocol over loopback HTTP, spoken by hand rather than through the reference SDK, whose HTTP framework, CORS layer, rate limiter and OAuth client would all be surface on a port this app binds precisely to have as little as possible |
+| HTTP provider | [`src/main/browser-agent.ts`](../src/main/browser-agent.ts) — a model behind an API key will ask for a tool but cannot make the next request itself, so the loop runs in this process: tools go out with the request, a reply asking for one is executed, and the answer goes back on the next turn |
 
 Five properties hold the socket shut, each enforced rather than assumed of the
 client: it is bound to `127.0.0.1` on a port the OS chooses; every request needs
@@ -298,7 +298,7 @@ for the same reason the prompt does not travel in argv.
 
 Handing a CLI one MCP server and nothing else needs its own invocation, because
 the flag that turns a coding CLI's whole configuration off turns its MCP servers
-off with it â€” including one named on the same command line. `CLI_INVOCATIONS`
+off with it — including one named on the same command line. `CLI_INVOCATIONS`
 therefore holds a second argv per program, checked against the real CLI, stating
 each refusal separately. Only Claude Code has one today: Codex reads its MCP
 servers from `config.toml` and takes no flag naming a file, so the only way to
@@ -327,8 +327,8 @@ run's.
 
 Credentials are encrypted with `safeStorage` in
 [`src/main/secret-store.ts`](../src/main/secret-store.ts), with the platform
-judgement â€” including the Linux rule that a keyringless `basic_text` backend is
-not encryption â€” isolated in
+judgement — including the Linux rule that a keyringless `basic_text` backend is
+not encryption — isolated in
 [`src/main/os-cipher.ts`](../src/main/os-cipher.ts). Profile and run metadata are
 persisted in separate files that have no field a key would fit in.
 [`src/main/agent-redaction.test.ts`](../src/main/agent-redaction.test.ts) plants
@@ -342,7 +342,7 @@ Review-first is structural rather than a check someone remembers to make.
 [`src/shared/orchestration.ts`](../src/shared/orchestration.ts) is a pure typed
 graph: a plan is built in `draft`, and `readySteps` hands out nothing until a
 person approves it. A cycle is refused at construction rather than discovered as
-a hang. Context is granted per step and intersected with what is actually open â€”
+a hang. Context is granted per step and intersected with what is actually open —
 there is no "all tabs" value and no way to widen a grant after approval. The
 budget is spent at the start rather than checked afterwards. A failed dependency
 blocks what needed it rather than skipping it, so work that was not done stays
@@ -350,7 +350,7 @@ visible.
 
 [`src/main/plan-runner.ts`](../src/main/plan-runner.ts) drives whatever the graph
 offers and stops at every gate. It cannot start a step the graph did not offer,
-because `readySteps` is its only way of obtaining one â€” there is no second path
+because `readySteps` is its only way of obtaining one — there is no second path
 into execution to keep consistent with the first. The plan is re-read on every
 pass rather than iterated from a list captured at the start, so an approval
 arriving mid-flight or a budget running out is seen. The executor is injected;
@@ -378,7 +378,7 @@ trusted process opened a native dialog. Neither can be pointed anywhere else, an
 neither carries a location back to the chrome.
 
 Detection is a fixed per-platform registry of Chromium profile roots. It never
-opens a bookmark file â€” reading happens only after a user names a source and a
+opens a bookmark file — reading happens only after a user names a source and a
 category. Firefox and Safari are reached exclusively through an HTML export the
 user picks; their internal databases are never opened.
 
@@ -397,7 +397,7 @@ reads as "no key was ever stored".
 |---|---|
 | `session.json` | Tab addresses, pane assignment, active pane, split state, tab-group membership |
 | `workspaces.json` | Named snapshots: addresses and labels only |
-| `tracking.json` | Blocker enabled state and per-site exceptions. No blocked URL is ever recorded â€” that list would be a browsing history |
+| `tracking.json` | Blocker enabled state and per-site exceptions. No blocked URL is ever recorded — that list would be a browsing history |
 | `agent-credentials.enc` | One `safeStorage` ciphertext holding the per-agent keys |
 | `agent-profile.json` | Provider, model, and route metadata. No field a key would fit in |
 | `agents.json` | Run and companion state, with credential-shaped tokens already scrubbed from task text |
@@ -408,11 +408,11 @@ reads as "no key was ever stored".
 | `workflows.enc` | One `safeStorage` ciphertext holding every workflow template and its status. A workflow library is a browsing profile the user wrote themselves, so it is encrypted for the same reason a transcript is |
 
 None of these shapes has anywhere to put a cookie, session token, passkey,
-payment datum, browser password, or API key â€” for the `.enc` files, the key
+payment datum, browser password, or API key — for the `.enc` files, the key
 is the ciphertext and there is no plaintext form on disk. That is a property of
 the types, not of the code that fills them.
 
-Appearance settings â€” shine, intensity, colour, speed, motion â€” are renderer-owned
+Appearance settings — shine, intensity, colour, speed, motion — are renderer-owned
 and stay in the renderer's own storage
 ([`src/renderer/settings-store.ts`](../src/renderer/settings-store.ts)); they are
 presentation, so the trusted process has no reason to hold them.

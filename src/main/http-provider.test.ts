@@ -380,6 +380,71 @@ describe("callProvider", () => {
     }
   });
 
+  it("reports a body that fails mid-stream rather than throwing", async () => {
+    /*
+     * Headers arriving is not the request completing. A provider can answer 200
+     * and then drop the connection, and that rejection surfaces inside the body
+     * read rather than at the fetch - which is past the catch written for a
+     * failed request. This function promises never to throw, and every caller
+     * relies on it: `runBrowserAgent` documents the same promise and calls the
+     * turn without a guard of its own.
+     */
+    const truncated: FetchPort = async () => ({
+      ok: true,
+      status: 200,
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"choices":['));
+          controller.error(new Error("connection reset"));
+        }
+      })
+    });
+
+    const result = await callProvider({
+      provider: "openai",
+      model: "m",
+      baseUrl: null,
+      credential: KEY,
+      prompt: "hi",
+      fetch: truncated
+    });
+
+    expect(result).toEqual({ ok: false, code: "network" });
+    expect(JSON.stringify(result)).not.toContain(KEY);
+  });
+
+  it("reports a run cancelled while the reply was still arriving as cancelled", async () => {
+    // The same failure as above, with a different cause and so a different
+    // answer: reporting a user's own cancellation as a network fault would send
+    // them looking for a problem with the provider.
+    const controller = new AbortController();
+
+    const stalled: FetchPort = async () => ({
+      ok: true,
+      status: 200,
+      body: new ReadableStream<Uint8Array>({
+        start(streamController) {
+          streamController.enqueue(new TextEncoder().encode('{"choices":['));
+          // Cancelled after the first chunk, the way a run abandoned mid-reply is.
+          controller.abort();
+          streamController.error(new Error("aborted"));
+        }
+      })
+    });
+
+    const result = await callProvider({
+      provider: "openai",
+      model: "m",
+      baseUrl: null,
+      credential: KEY,
+      prompt: "hi",
+      signal: controller.signal,
+      fetch: stalled
+    });
+
+    expect(result).toEqual({ ok: false, code: "cancelled" });
+  });
+
   it("abandons a reply larger than the cap", async () => {
     const endless: FetchPort = async () => ({
       ok: true,

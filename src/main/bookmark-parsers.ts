@@ -346,15 +346,21 @@ export function parseChromiumSearchName(text: string): string | null {
  * Deliberately a small closed table rather than a general HTML entity decoder.
  * Bookmark exporters emit this handful, and a decoder that resolves everything
  * is a larger attack surface for no benefit.
+ *
+ * A `Map` rather than an object literal, because the entity name comes out of the
+ * file being imported. An object literal also answers for every name on
+ * `Object.prototype`, so `&constructor;` in a bookmark title would resolve to a
+ * function and be spliced into the title as the source text of one. A `Map`
+ * inherits nothing, so the closed table above is the whole of what decodes.
  */
-const NAMED_ENTITIES: Readonly<Record<string, string>> = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-  nbsp: " "
-};
+const NAMED_ENTITIES: ReadonlyMap<string, string> = new Map([
+  ["amp", "&"],
+  ["lt", "<"],
+  ["gt", ">"],
+  ["quot", '"'],
+  ["apos", "'"],
+  ["nbsp", " "]
+]);
 
 function decodeEntities(value: string): string {
   return value.replace(/&(#x?[0-9a-f]+|[a-z]+);/giu, (match, body: string) => {
@@ -370,7 +376,7 @@ function decodeEntities(value: string): string {
       return String.fromCharCode(code);
     }
 
-    return NAMED_ENTITIES[token] ?? match;
+    return NAMED_ENTITIES.get(token) ?? match;
   });
 }
 

@@ -100,6 +100,17 @@ export const PROVIDER_ERRORS = [
   "cancelled",
   // Local command routes.
   "command-not-allowed",
+  /*
+   * The program is one this app ships support for, and this build has no checked
+   * way to ask it for a single answer without a terminal.
+   *
+   * Separate from `command-not-allowed`, which is a refusal about the program.
+   * This is a refusal about *this build's* knowledge of it, and the two lead
+   * somewhere different: one means "pick another tool", the other means "this
+   * tool needs an invocation adding to the table". Reporting the second as the
+   * first would send someone looking for a permission problem that is not there.
+   */
+  "command-unsupported",
   "command-missing",
   "command-failed",
   "no-output"
@@ -990,38 +1001,45 @@ export function errorForStatus(status: number): ProviderErrorCode {
  * Three vocabularies, because three providers spell the same facts differently:
  * OpenAI-compatible services use `error.code` and `error.type`, Anthropic uses
  * `error.type`, and Google uses `error.status`.
+ *
+ * A `Map` rather than an object literal, because the key is a string a remote
+ * host chose. An object literal answers for every name on `Object.prototype`, so
+ * a body naming `constructor` or `toString` would look up to a function - and
+ * `?? null` does not catch it, because a function is neither null nor undefined.
+ * What came back would be typed `ProviderErrorCode` and not be one. A `Map` has
+ * no inherited entries, so "not in the table" is the only other answer there is.
  */
-const ERROR_TOKENS: Readonly<Record<string, ProviderErrorCode>> = {
+const ERROR_TOKENS: ReadonlyMap<string, ProviderErrorCode> = new Map([
   // OpenAI-compatible, including the routers and NVIDIA NIM.
-  model_not_found: "not-found",
-  context_length_exceeded: "context-length",
-  string_above_max_length: "context-length",
-  invalid_api_key: "unauthorised",
-  rate_limit_exceeded: "rate-limited",
-  insufficient_quota: "rate-limited",
-  unsupported_parameter: "bad-request",
-  unsupported_value: "bad-request",
-  invalid_request_error: "bad-request",
-  server_error: "server-error",
+  ["model_not_found", "not-found"],
+  ["context_length_exceeded", "context-length"],
+  ["string_above_max_length", "context-length"],
+  ["invalid_api_key", "unauthorised"],
+  ["rate_limit_exceeded", "rate-limited"],
+  ["insufficient_quota", "rate-limited"],
+  ["unsupported_parameter", "bad-request"],
+  ["unsupported_value", "bad-request"],
+  ["invalid_request_error", "bad-request"],
+  ["server_error", "server-error"],
 
   // Anthropic.
-  not_found_error: "not-found",
-  authentication_error: "unauthorised",
-  permission_error: "unauthorised",
-  rate_limit_error: "rate-limited",
-  overloaded_error: "server-error",
-  api_error: "server-error",
+  ["not_found_error", "not-found"],
+  ["authentication_error", "unauthorised"],
+  ["permission_error", "unauthorised"],
+  ["rate_limit_error", "rate-limited"],
+  ["overloaded_error", "server-error"],
+  ["api_error", "server-error"],
 
   // Google.
-  NOT_FOUND: "not-found",
-  INVALID_ARGUMENT: "bad-request",
-  FAILED_PRECONDITION: "bad-request",
-  UNAUTHENTICATED: "unauthorised",
-  PERMISSION_DENIED: "unauthorised",
-  RESOURCE_EXHAUSTED: "rate-limited",
-  UNAVAILABLE: "server-error",
-  INTERNAL: "server-error"
-};
+  ["NOT_FOUND", "not-found"],
+  ["INVALID_ARGUMENT", "bad-request"],
+  ["FAILED_PRECONDITION", "bad-request"],
+  ["UNAUTHENTICATED", "unauthorised"],
+  ["PERMISSION_DENIED", "unauthorised"],
+  ["RESOURCE_EXHAUSTED", "rate-limited"],
+  ["UNAVAILABLE", "server-error"],
+  ["INTERNAL", "server-error"]
+]);
 
 /** Bounds a token before it is used as a lookup key. */
 const MAX_ERROR_TOKEN_LENGTH = 64;
@@ -1030,7 +1048,7 @@ function errorToken(value: unknown): ProviderErrorCode | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   if (trimmed.length === 0 || trimmed.length > MAX_ERROR_TOKEN_LENGTH) return null;
-  return ERROR_TOKENS[trimmed] ?? null;
+  return ERROR_TOKENS.get(trimmed) ?? null;
 }
 
 /**

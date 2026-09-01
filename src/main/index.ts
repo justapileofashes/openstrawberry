@@ -787,7 +787,7 @@ function createWindow(): void {
 
   /*
    * The OS keychain, as the credential store needs it. `createOsCipher` owns the
-   * judgement of when the platform's encryption is worth trusting â€” notably that
+   * judgement of when the platform's encryption is worth trusting — notably that
    * a keyringless Linux session does not count, however cheerfully
    * `safeStorage.isEncryptionAvailable()` answers.
    */
@@ -1581,7 +1581,7 @@ function registerIpcHandlers(): void {
   /*
    * Write-only. The key goes in and a status comes back; there is no channel
    * that reads one out, so the trusted process is the only place it exists.
-   * A refusal to store â€” no OS encryption available â€” throws, and the chrome
+   * A refusal to store — no OS encryption available — throws, and the chrome
    * avoids that path by reading `config.encryption` before offering the form.
    */
   registerTrustedHandler(
@@ -1660,7 +1660,7 @@ function registerIpcHandlers(): void {
   /*
    * Migration. Every channel below goes through the same router as everything
    * else, so each one verifies the sender is the chrome, validates the payload
-   * with no coercion, and redacts any failure â€” which matters more here than
+   * with no coercion, and redacts any failure — which matters more here than
    * anywhere else, because a failure in this subsystem is the one most likely to
    * be carrying a local path.
    */

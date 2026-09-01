@@ -32,6 +32,23 @@ export const MAX_COLLECTION_LENGTH = 256;
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9._:-]+$/u;
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
+/**
+ * Whether a string is safe to use as a key on a plain object.
+ *
+ * `requirePlainObject` below rejects these names when they arrive *as* keys on
+ * an incoming payload. This answers the other half of the same question: a
+ * string that is merely a value now, and becomes a key later.
+ *
+ * Both directions matter, and the second is easier to miss because nothing about
+ * the value looks like a key at the point it is validated. Reading
+ * `record["constructor"]` off a plain object returns a function rather than
+ * `undefined`, so `?? fallback` does not fire and a comparison between two such
+ * reads is `true` for objects that have nothing in common.
+ */
+export function isSafeObjectKey(value: string): boolean {
+  return !FORBIDDEN_KEYS.has(value);
+}
+
 function fail(field: string, expectation: string): never {
   // The message names the field and the expectation only. Rejected values are
   // never echoed back, so a hostile payload cannot smuggle content into logs.

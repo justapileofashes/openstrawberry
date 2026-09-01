@@ -377,18 +377,24 @@ vocabulary rather than three, and is not yet done.
 ## Residual risks
 
 - **Not audited.** No third party has reviewed this code.
-- **The published installers are unsigned.** v0.1.2-alpha.2 is a prerelease with
+- **The published installers are unsigned.** v0.1.2-alpha.3 is a prerelease with
   no Authenticode signature and no notarisation. SmartScreen and Gatekeeper warn
   about it, and the only integrity claim it carries is HTTPS to GitHub plus the
   published SHA-256 manifest — which establishes that the bytes arrived intact
   from that release, not who produced them. Locally built artifacts carry even
   that much less; do not distribute one.
-- **The updater downloads and runs unsigned code.** It is the sharpest edge of
-  the point above: an update is fetched from a release and executed, with no
-  signature to verify at install time. The controls that remain are the
-  three-fact activation gate, the fact that checking, downloading, and
-  installing are three separate deliberate acts, and transport security. See
-  [`UPDATES.md`](UPDATES.md).
+- **The updater refuses to run while the artifacts are unsigned, so updating is
+  manual.** This bullet used to say the opposite — that the updater downloads
+  and runs unsigned code — and that was true until `ARTIFACTS_SIGNED` was added
+  as the fourth fact in the activation gate. It is now false in the safe
+  direction, which is still worth correcting: a residual-risk section that
+  overstates a closed risk is as unreliable as one that understates an open one.
+  The channel reports `not-signed` and does nothing, so nothing is fetched and
+  executed at install time. What that leaves is the cost rather than the danger:
+  a new version means downloading an installer by hand and checking it against
+  the published manifest yourself. The gate reopens only when the artifacts are
+  genuinely signed, which is one edit and one certificate away, not a default.
+  See [`UPDATES.md`](UPDATES.md).
 - **Tracker blocking is conservative.** It is a bounded, transparent policy with
   per-site exceptions, not a comprehensive ad blocker, and is not claimed to be.
 - **Agents now reach the network and the process table.** This is the largest
@@ -431,7 +437,7 @@ vocabulary rather than three, and is not yet done.
     action evaluates anything inside a page.
   - **A reference expires.** The tab engine counts navigations, in-page ones
     included, and a capture also ages out. A reference from before either is
-    refused rather than resolved, because a stale reference does not miss â€” it
+    refused rather than resolved, because a stale reference does not miss — it
     points at whatever now occupies that position.
   - **What it can see is what the user granted.** A run may read the tabs
     selected when it was started, plus tabs it opened itself. Everything else is
@@ -440,8 +446,8 @@ vocabulary rather than three, and is not yet done.
   - **Touching a page is asked once; the irreversible is asked every time.**
     Clicking and typing at all raise one approval per run, because a prompt per
     keystroke is a prompt people learn to click through and consent nobody reads
-    is not consent. Submitting a form â€” a click on a submit control, or Enter
-    inside one â€” stops separately and every time, as do opening, navigating,
+    is not consent. Submitting a form — a click on a submit control, or Enter
+    inside one — stops separately and every time, as do opening, navigating,
     closing, and moving through history. A denial returns an error to the agent
     rather than failing the run, so it adapts instead of retrying. This is the
     control; as with orchestration, its safety rests on people reading the
@@ -463,7 +469,7 @@ vocabulary rather than three, and is not yet done.
     asking for something, and the gate is what stands between that and the
     browser acting on it.
   - **A script runs where it can reach nothing.** The `run` tool evaluates a body
-    an agent wrote â€” the one place in this feature that does â€” in a hidden
+    an agent wrote — the one place in this feature that does — in a hidden
     renderer with no Node, no network, no page origin, and one function exposed
     to it. Every call it makes re-enters the same executor with the same grants
     and the same approvals, so it composes existing authority and adds none. It

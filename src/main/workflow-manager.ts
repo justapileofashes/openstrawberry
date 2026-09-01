@@ -85,13 +85,19 @@ const MAX_TIMER_MS = 6 * 60 * 60 * 1000;
  * `act` is deliberately absent. It is the name the submit gate uses, and a form
  * submission is the one page action whose consequences are somebody else's: no
  * waiver in this product may answer it.
+ *
+ * A `Map`, because the name being looked up is one a model wrote. An object
+ * literal answers for every name on `Object.prototype` too, so `constructor`
+ * would come back as a function rather than as `undefined` and the miss below
+ * would not fire. A `Map` inherits nothing, so a name that is not one of the
+ * three written here is a miss, which is the refusal.
  */
-const WAIVABLE_TOOL_CALLS: Readonly<Record<string, "navigation">> = {
-  open_tab: "navigation",
-  navigate_tab: "navigation",
+const WAIVABLE_TOOL_CALLS: ReadonlyMap<string, "navigation"> = new Map([
+  ["open_tab", "navigation"],
+  ["navigate_tab", "navigation"],
   // The runner's own step gate for a navigate step, named for the action.
-  navigate: "navigation"
-};
+  ["navigate", "navigation"]
+]);
 
 /**
  * Whether this run may take an action without stopping to ask.
@@ -112,7 +118,7 @@ function autoAllowed(
 ): boolean {
   if (toolName === "close_tab" && tabId !== null && owned.has(tabId)) return true;
 
-  const actionClass = WAIVABLE_TOOL_CALLS[toolName];
+  const actionClass = WAIVABLE_TOOL_CALLS.get(toolName);
   if (actionClass === undefined) return false;
 
   return !requiresApprovalFor(workflow.approvalPolicy, actionClass);
