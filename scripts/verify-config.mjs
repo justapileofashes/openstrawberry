@@ -35,6 +35,27 @@ const CONFIG_BLOCKS = [
   ["appImage", "AppImageOptions"]
 ];
 
+/**
+ * The root of the schema is the configuration shape itself.
+ *
+ * Checked as well as the blocks above, because for a while it was not, and the
+ * gap had exactly the shape this script exists to close: an unknown key sitting
+ * directly on `build` passed every check here and then stopped electron-builder
+ * dead with "configuration has an unknown property". The blocks were validated
+ * and the thing containing them was not.
+ *
+ * It is the same trap the comment keys in `package.json` are arranged around —
+ * they live beside `build` rather than inside it — so this is the check that
+ * makes that arrangement enforced rather than remembered.
+ */
+function rootProperties(schema) {
+  const names = new Set(Object.keys(schema.properties ?? {}));
+  for (const branch of [...(schema.allOf ?? []), ...(schema.anyOf ?? [])]) {
+    for (const own of Object.keys(branch.properties ?? {})) names.add(own);
+  }
+  return names;
+}
+
 function loadSchema() {
   const matches = globSync("node_modules/.pnpm/**/app-builder-lib/scheme.json");
   if (matches.length === 0) {
@@ -78,6 +99,24 @@ const build = JSON.parse(readFileSync("package.json", "utf8")).build ?? {};
 console.log("\nValidating packaging configuration against the installed schema\n");
 
 let failures = 0;
+
+/* The root first: an unknown key here refuses every target, not one of them. */
+const rootAllowed = rootProperties(schema);
+const unknownAtRoot = Object.keys(build).filter((name) => !rootAllowed.has(name));
+
+if (rootAllowed.size === 0) {
+  console.log("  warn  build: the schema exposes no root properties to check against");
+} else if (unknownAtRoot.length === 0) {
+  console.log(`  ok    build: ${Object.keys(build).length} option(s) recognised`);
+} else {
+  failures += unknownAtRoot.length;
+  for (const name of unknownAtRoot) {
+    console.log(`  FAIL  build.${name} is not an electron-builder option`);
+    if (name.startsWith("comment")) {
+      console.log("        Comment keys belong beside `build` in package.json, not inside it.");
+    }
+  }
+}
 
 for (const [key, definition] of CONFIG_BLOCKS) {
   const configured = build[key];

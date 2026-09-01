@@ -35,6 +35,7 @@ export function usesCustomWindowControls(platform: string): boolean {
 export type ReleasePlatform =
   | "mac-universal"
   | "win-x64"
+  | "win-x64-portable"
   | "linux-appimage"
   | "linux-deb"
   | "linux-rpm";
@@ -42,10 +43,49 @@ export type ReleasePlatform =
 export const PLANNED_RELEASE_ARTIFACTS: Readonly<Record<ReleasePlatform, string>> = Object.freeze({
   "mac-universal": "OpenStrawberry-mac-universal.dmg",
   "win-x64": "OpenStrawberry-win-x64.exe",
+  /*
+   * The portable Windows build, which exists for Scoop.
+   *
+   * Scoop extracts an archive rather than running an installer, and that is the
+   * whole reason this target is here: an unsigned NSIS installer downloaded and
+   * executed is what SmartScreen inspects, while an archive Scoop unpacks is
+   * not. It is the one Windows channel that works today without a certificate.
+   *
+   * What it gives up is what the installer does *besides* copying files. The
+   * NSIS script registers OpenStrawberry as a candidate browser and claims the
+   * local-document file types; a portable extraction touches none of that, so a
+   * Scoop install can be launched and searched for but cannot be made the
+   * system default. The Start-menu entry is the manifest's doing rather than
+   * this build's - see `packaging/scoop/`.
+   */
+  "win-x64-portable": "OpenStrawberry-win-x64.zip",
   "linux-appimage": "OpenStrawberry-linux-x86_64.AppImage",
   "linux-deb": "OpenStrawberry-linux-amd64.deb",
   "linux-rpm": "OpenStrawberry-linux-x86_64.rpm"
 });
+
+/**
+ * Artifacts the update channel installs, which nobody downloads by hand.
+ *
+ * The list above is what a *person* fetches from a releases page. This is the
+ * other half, and leaving it out of that list was a hole in the release gate
+ * rather than a tidiness question: Squirrel.Mac can only apply an update
+ * delivered as a ZIP, so on macOS the DMG is what someone installs once and this
+ * ZIP is what every already-installed copy silently replaces itself with.
+ *
+ * `verify:artifacts` checked only the planned list, so the DMG's signature and
+ * notarisation were proven and the ZIP's were never looked at - and the run
+ * still printed "All checks passed". The artifact carrying code onto machines
+ * that already trust this application was the one artifact nothing verified.
+ *
+ * Windows and Linux need no equivalent. NSIS updates are delivered as the same
+ * `.exe` that is already checked, and Linux artifacts carry no embedded
+ * signature at all.
+ */
+export const UPDATE_ONLY_ARTIFACTS: Readonly<Partial<Record<ReleasePlatform, string>>> =
+  Object.freeze({
+    "mac-universal": "OpenStrawberry-mac-universal.zip"
+  });
 
 /**
  * Whether published artifacts and update metadata exist for this build to talk

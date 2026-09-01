@@ -3,7 +3,7 @@
 **There is no stable release. What is published is an unsigned prerelease.**
 
 OpenStrawberry is an active development build. The current published version is
-**v0.1.2-alpha.2**: five installers, built and verified on their own runners,
+**v0.1.2-alpha.3**: six installers, built and verified on their own runners,
 and **not signed or notarised**. They may be presented as a prerelease download
 — which the README does — and may never be presented as a stable one. No
 artifact produced from this repository today carries a signature.
@@ -17,18 +17,28 @@ opening.
 These names are fixed so packaging, release tooling, and
 [`src/shared/desktop-shell.ts`](../src/shared/desktop-shell.ts) agree on them.
 
-| Platform | Artifact | State at v0.1.2-alpha.2 |
+| Platform | Artifact | State at v0.1.2-alpha.3 |
 |---|---|---|
 | macOS | `OpenStrawberry-mac-universal.dmg` | Published, unsigned |
 | Windows | `OpenStrawberry-win-x64.exe` | Published, unsigned |
+| Windows | `OpenStrawberry-win-x64.zip` | Published, unsigned — the portable build Scoop installs |
 | Linux | `OpenStrawberry-linux-x86_64.AppImage` | Published, unsigned |
 | Linux | `OpenStrawberry-linux-amd64.deb` | Published, unsigned |
 | Linux | `OpenStrawberry-linux-x86_64.rpm` | Published, unsigned |
 
-A release publishes more than these five; the updater's half of it —
+A release publishes more than these six; the updater's half of it —
 `latest*.yml`, the mac ZIP, and the blockmaps — is listed in
 [`UPDATES.md`](UPDATES.md). `SHA256SUMS.txt` and a `provenance-*.json` per
-runner are published alongside.
+runner are published alongside, as are the two package-manager files described
+in [Package managers](#package-managers): `openstrawberry.json` for Scoop, which
+is an install source, and `openstrawberry.rb` for Homebrew, which is not.
+
+The Windows ZIP and the mac ZIP are different kinds of thing despite the shared
+extension, and conflating them would be easy: the mac one exists only because
+Squirrel.Mac cannot apply an update in any other format, while the Windows one
+is a distributed artifact a person installs. `verify:artifacts` treats them
+accordingly — the mac ZIP is in `UPDATE_ONLY_ARTIFACTS`, the Windows one in
+`PLANNED_RELEASE_ARTIFACTS`.
 
 The Windows target is a per-user NSIS installer with a welcome, progress and
 finish page. `allowToChangeInstallationDirectory` stays disabled, so those pages
@@ -140,6 +150,7 @@ Honest status, not aspiration:
 |---|---|
 | Windows unpacked launch and clean exit | Validated on Windows 11: launches, holds its window, hands off a second launch to the single-instance lock, exits cleanly with no orphaned processes |
 | Windows NSIS artifact | Built on a Windows runner and **unsigned**; published as a prerelease. Not installed by anyone here |
+| Windows portable ZIP | Built and verified locally: present, correctly named, checksum-matching, and `OpenStrawberry.exe` sits at the archive root where the Scoop manifest's shortcut expects it. **Not installed through Scoop by anyone here** — the manifest's fields were checked against Scoop's published schema rather than by running it |
 | Windows application registration | Compiled into the installer, checked by `pnpm verify:config`, and read back after a real install — the keys land. What it still does not achieve is listed below |
 | Packaged renderer CSP | Verified in `dist/renderer/index.html` and again from inside the asar of `release/win-unpacked`: production policy, no source maps |
 | Linux AppImage / DEB / RPM | Built and verified on `ubuntu-latest` at v0.1.1-alpha.1. **Not launched** on a Linux desktop; the desktop entry, `StartupWMClass`, and icon set are unexercised |
@@ -276,13 +287,57 @@ The per-OS buttons live in [`README.md`](../README.md), on the repository
 landing page. They are plain links to release assets — the visitor picks their
 platform by clicking it.
 
-They point at an explicit tag — `v0.1.2-alpha.2` today — not
+They point at an explicit tag — `v0.1.2-alpha.3` today — not
 `releases/latest/download/...`. That path resolves only to the newest *stable*
 release, so while the current build is a prerelease it would 404, which is the
 rule below. The cost is that the links name a version and must be updated when a
 new one is published; the benefit is that they are never a link to a file that is
 not there. **Publishing a new prerelease means editing five links and a table in
 [`README.md`](../README.md).**
+
+## Package managers
+
+Three channels were considered for installing without a certificate. They do not
+give the same answer, and the differences are the whole of what decided this.
+
+| | Installs unsigned? | Start menu / Spotlight | Default browser |
+|---|---|---|---|
+| Scoop | yes | yes, from the manifest's `shortcuts` | no |
+| winget | yes, but SmartScreen still warns | yes | yes |
+| Homebrew | **no longer** | — | — |
+
+**Scoop is the one that works today.** It extracts an archive rather than
+executing a downloaded installer, so SmartScreen is not in the path at all —
+which is why `win.target` carries a `zip` alongside `nsis`. `pnpm scoop:manifest`
+writes `release/openstrawberry.json` from the archive's published checksum, and
+the release workflow runs it on the Windows runner so the hash is always the one
+that was just published. A hand-maintained manifest would carry the one field
+that matters and no way to notice it had gone stale.
+
+What Scoop cannot do is register a browser. The file associations and the
+default-browser candidacy live in `resources/installer.nsh`, and a portable
+extraction touches no registry keys — so a Scoop install can be launched and
+found in taskbar search, and cannot be made the system default. That is the
+reason the NSIS installer stays rather than being replaced.
+
+**winget is worth adding once there is a certificate, and not before.** It runs
+the NSIS installer, which is why it keeps everything the installer does — and
+also why it inherits the SmartScreen warning. It is a distribution channel, not
+a way around signing.
+
+**Homebrew is closed to unsigned builds.** `--no-quarantine` was removed in
+Homebrew 4.7, and from 2026-09-01 Homebrew ends support for casks that fail
+Gatekeeper checks, deliberately leaving no alternative path. `pnpm homebrew:cask`
+generates a correct cask and the macOS runner produces it, but it installs
+nothing until the DMG is signed with a Developer ID certificate and notarised.
+It exists so that notarising is the only remaining step. A cask is consumed from
+a tap rather than from a URL, so the generated file is meant to be copied into
+one — it is published as a release asset for convenience, not as an install
+source.
+
+The practical consequence: **macOS now requires the Apple Developer Program**
+regardless of channel. Homebrew was the last unsigned-friendly route on that
+platform and it has shut.
 
 ## Rules
 
