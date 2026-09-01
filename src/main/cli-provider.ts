@@ -81,8 +81,9 @@ export const ALLOWED_CLI_PROGRAMS: readonly string[] = [
   "codex",
   "opencode",
   "gemini",
-  "antigravity",
   "qwen",
+  // Listed, and deliberately without an invocation. See the note on the
+  // invocation table for why Kimi Code cannot currently be driven from here.
   "kimi"
 ];
 
@@ -145,10 +146,16 @@ interface BrowserInvocation {
  * The lean invocation for each program that has one.
  *
  * Only tools whose flags have been checked against the installed CLI appear
- * here. A program that is absent is spawned bare, exactly as before, because a
- * guessed flag does not degrade a route, it breaks it: an unrecognised option
- * makes the tool exit non-zero before it does any work, and the run reports a
- * command that failed rather than an answer.
+ * here, because a guessed flag does not degrade a route, it breaks it: an
+ * unrecognised option makes the tool exit non-zero before it does any work, and
+ * the run reports a command that failed rather than an answer.
+ *
+ * A program that is absent from this table is **refused**, by
+ * `hasCheckedInvocation` above, rather than spawned bare. The reasoning for that
+ * is written out there; the short version is that a bare spawn of a coding CLI
+ * is a terminal interface nobody can see, not a fallback. Adding a row here is
+ * therefore the whole of what it takes to turn a listed provider on, and the
+ * refusal names that as the reason so nobody has to guess.
  *
  * "Checked" is two different strengths here, and each entry says which it has.
  * The strong one is a tool that was run through this adapter and answered. The
@@ -288,7 +295,73 @@ export const CLI_INVOCATIONS: Readonly<Record<string, CliInvocation>> = {
     args: ["--prompt=", "--output-format", "text", "--approval-mode", "plan", "--skip-trust"],
     modelFlag: "--model",
     browser: null
+  },
+  /*
+   * Flags checked, behaviour not - the weaker of the two strengths described
+   * above, and the same standing the Gemini entry has.
+   *
+   * What was verified against the installed v0.22.3: `--version` answers with
+   * exit 0, and every flag below is accepted and observably takes effect -
+   * `--safe-mode` prints its own banner saying customisations are disabled. What
+   * was not verified is a run reaching a model: this machine has no Qwen auth
+   * configured at all, and the tool refuses non-interactive work without it.
+   *
+   * That refusal is not caused by the flags, which is the thing worth checking
+   * before blaming them. `--safe-mode` disables settings, and settings are where
+   * auth lives, so it was the obvious suspect - but the same "No auth type is
+   * selected" refusal appears with the flag removed, and there is no
+   * `~/.qwen/settings.json` or `oauth_creds.json` on the machine at all. The
+   * account is unconfigured; the arguments are fine.
+   *
+   * Qwen Code is a Gemini CLI fork and the temptation was to copy the entry
+   * above wholesale. That would have broken the route. `qwen --help` on the
+   * installed v0.22.3 offers no `--approval-mode` and no `--skip-trust`, and an
+   * unrecognised option makes the tool exit non-zero before it does any work -
+   * which is the exact failure the check-it-first rule exists to prevent, and it
+   * would have arrived looking like the provider being down.
+   *
+   * What it does offer is `--safe-mode`, documented on the binary as disabling
+   * context files, hooks, extensions, skills, and MCP servers. That is the whole
+   * of the refusal the other entries assemble from several flags, in one. There
+   * is no browser invocation here for the same reason it is absent from Claude
+   * Code's lean list: `--safe-mode` turns MCP servers off, so a server named
+   * alongside it would never be contacted.
+   *
+   * `--prompt=` is written joined for the reason the Gemini entry gives, and the
+   * prompt itself travels on stdin - which this tool documents rather than
+   * merely tolerates: "Prompt. Appended to input on stdin (if any)."
+   */
+  qwen: {
+    args: ["--prompt=", "--output-format", "text", "--safe-mode"],
+    modelFlag: "--model",
+    browser: null
   }
+  /*
+   * `kimi` is absent, and its absence is a decision rather than an omission.
+   *
+   * Kimi Code v0.39.1 is a real non-interactive CLI - `--version` answers, and
+   * `--prompt <text> --output-format text` parses, loads a model, and would
+   * answer on an authenticated machine. It was installed and checked. What it
+   * has no form of is a prompt on stdin:
+   *
+   *   - `--prompt ""` and `--prompt=` are both refused with "Prompt cannot be
+   *     empty", so there is no empty-value spelling that falls through to stdin
+   *     the way Gemini's and Qwen's do.
+   *   - `-p -`, `--prompt -`, and `--prompt /dev/stdin` all behave identically
+   *     to each other and to any other short string, which is what being read as
+   *     a literal one-character prompt looks like. Nothing reads the pipe.
+   *
+   * That leaves the prompt in argv as the only route, and rule 3 at the top of
+   * this file forbids it: a command line is readable by every process listing on
+   * the machine, so a task someone typed into the composer would be legible to
+   * every other user on a shared box. The same rule already costs Codex its
+   * browser tools, and it is not weakened for a second provider.
+   *
+   * So this route refuses, honestly and immediately, until the tool offers a way
+   * that does not require it. `kimi acp` - an Agent Client Protocol server over
+   * stdio - is the shape that would qualify, and is a transport rather than a
+   * row in this table.
+   */
 };
 
 /**
@@ -307,7 +380,9 @@ export const CLI_VERSION_ARGS: Readonly<Record<string, readonly string[]>> = {
   claude: ["--version"],
   codex: ["--version"],
   gemini: ["--version"],
-  opencode: ["--version"]
+  opencode: ["--version"],
+  // Checked against the installed v0.22.3: prints the version and exits 0.
+  qwen: ["--version"]
 };
 
 /** How long a version check may take. Well under the settings dialog's own wait. */
@@ -320,7 +395,50 @@ export const CLI_PROBE_TIMEOUT_MS = 15_000;
  * token, never writes a config file, and never binds a socket.
  */
 export function supportsBrowserTools(command: string): boolean {
-  return CLI_INVOCATIONS[programName(command)]?.browser != null;
+  return invocationFor(command)?.browser != null;
+}
+
+/**
+ * The table entry for a command, by its own keys only.
+ *
+ * `CLI_INVOCATIONS[name]` would also answer for every name on
+ * `Object.prototype`, so a command whose base name is `constructor` or
+ * `toString` looks up to a function rather than to `undefined`. Every caller
+ * here is behind `isAllowedCommand`, which no such name passes, so this is not
+ * reachable today - it is written this way so that stays true of a caller added
+ * later, since the two questions this feeds are "may the browser be handed
+ * over" and "may this program be run at all".
+ */
+function invocationFor(command: string): CliInvocation | undefined {
+  const name = programName(command);
+  return Object.hasOwn(CLI_INVOCATIONS, name) ? CLI_INVOCATIONS[name] : undefined;
+}
+
+/**
+ * Whether this build knows how to ask a program for one answer.
+ *
+ * The table above is the whole of that knowledge, so this is a lookup - but it
+ * is the difference between a route that works and one that hangs, which is why
+ * it is a named question rather than an implicit `undefined` a caller might not
+ * notice.
+ *
+ * A program with no entry used to be spawned bare, on the reasoning that a
+ * guessed flag breaks a route while no flags at all leaves it as it was. That
+ * reasoning does not survive contact with this class of tool. Every one of the
+ * four entries above needed an explicit flag to produce a single answer, and for
+ * two of them the bare spawn it replaced was *measured*: `opencode` documents
+ * itself as "start opencode tui", and `gemini` is interactive by default. Both
+ * came up as a terminal interface nobody could see and sat there until the
+ * timeout killed them. A bare spawn is not a working fallback for a coding CLI;
+ * it is a two-minute wait ending in `timeout`, which reads to a user as the tool
+ * being broken rather than as this app not knowing how to drive it.
+ *
+ * So an unchecked program is refused, and refused immediately. That is the same
+ * choice `os-cipher.ts` makes about encryption it cannot vouch for: say so,
+ * rather than proceed and hand back something that looks like a result.
+ */
+export function hasCheckedInvocation(command: string): boolean {
+  return invocationFor(command) !== undefined;
 }
 
 /**
@@ -353,7 +471,7 @@ export function cliArguments(
   model: string | null,
   mcpConfigPath: string | null = null
 ): readonly string[] {
-  const invocation = CLI_INVOCATIONS[programName(command)];
+  const invocation = invocationFor(command);
   if (invocation === undefined) return [];
 
   const browser = invocation.browser;
@@ -728,6 +846,13 @@ export async function callCli(options: CliCallOptions): Promise<ProviderResult> 
     return { ok: false, code: "command-not-allowed" };
   }
 
+  // Refused before anything is started. A program this build cannot ask for one
+  // answer would be spawned into its own terminal interface and wait there until
+  // the timeout, so the run is told now rather than in two minutes.
+  if (!hasCheckedInvocation(options.command)) {
+    return { ok: false, code: "command-unsupported" };
+  }
+
   // A config path is only honoured for a program that has a checked browser
   // invocation, so a caller cannot hand one to a tool that would read it as a
   // stray argument.
@@ -790,6 +915,22 @@ export interface CliProbeOptions {
 export async function probeCli(options: CliProbeOptions): Promise<ProviderResult> {
   if (!isAllowedCommand(options.command)) {
     return { ok: false, code: "command-not-allowed" };
+  }
+
+  /*
+   * Asked before the program is looked for, because "is it installed" is not the
+   * question when this build has no way to drive it. Answering `command-missing`
+   * for an unchecked tool that is sitting right there on PATH would send someone
+   * to reinstall something that was never the problem.
+   *
+   * This is also what stops the dialog reporting a hanging route as a working
+   * one. Without it, an unchecked program falls through to the existence check
+   * below and passes the test on the strength of a file being on disk - which is
+   * the exact failure this probe was added to prevent, arriving by a different
+   * door.
+   */
+  if (!hasCheckedInvocation(options.command)) {
+    return { ok: false, code: "command-unsupported" };
   }
 
   const versionArgs = CLI_VERSION_ARGS[programName(options.command)];

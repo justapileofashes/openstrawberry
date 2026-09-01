@@ -109,6 +109,8 @@ const PROVIDER_ERROR_TEXT: Readonly<Record<ProviderErrorCode, string>> = {
   "too-large": "its reply was larger than will be read.",
   cancelled: "the run was cancelled.",
   "command-not-allowed": "that program is not one this app will run.",
+  "command-unsupported":
+    "this build has no checked way to run that program without a terminal, so it was not started.",
   "command-missing": "that program was not found on this machine.",
   "command-failed": "the command did not run successfully.",
   "no-output": "the command printed nothing."
@@ -117,8 +119,8 @@ const PROVIDER_ERROR_TEXT: Readonly<Record<ProviderErrorCode, string>> = {
 /**
  * Everything an agent may do to the browser.
  *
- * Narrow on purpose. `contentsFor` is the sharp edge â€” it hands out a live
- * `WebContents` â€” so it stays behind this port and is never reachable from the
+ * Narrow on purpose. `contentsFor` is the sharp edge — it hands out a live
+ * `WebContents` — so it stays behind this port and is never reachable from the
  * renderer, which only ever sees tab ids.
  */
 export interface BrowserPort {
@@ -136,7 +138,7 @@ export interface BrowserPort {
    *
    * What makes an element reference expire. A reference taken before a
    * navigation still resolves afterwards, to whatever now sits in that
-   * position â€” which is not a miss but a confident action on the wrong thing.
+   * position — which is not a miss but a confident action on the wrong thing.
    */
   readonly generationFor: (tabId: string) => number;
   /**
@@ -304,8 +306,8 @@ export const APPROVAL_TIMEOUT_MS = 180_000;
  * What a connection test asks for.
  *
  * As short as a request can be while still being a real one. The point is to
- * exercise the endpoint, the key, and the model name together â€” a request that
- * a gateway would accept but a model would reject proves nothing â€” so it is a
+ * exercise the endpoint, the key, and the model name together — a request that
+ * a gateway would accept but a model would reject proves nothing — so it is a
  * genuine completion, kept to a word so the user is not billed for curiosity.
  */
 export const PROVIDER_TEST_PROMPT = "Reply with the single word: ok";
@@ -390,8 +392,8 @@ export class AgentManager {
   /**
    * Restores companions and past runs, seeding a companion on first launch.
    *
-   * Every restored run comes back non-live â€” `parsePersistedAgentState`
-   * downgrades any running status to `paused` â€” so a restart can never resume an
+   * Every restored run comes back non-live — `parsePersistedAgentState`
+   * downgrades any running status to `paused` — so a restart can never resume an
    * action that was waiting on an approval.
    */
   public restore(): void {
@@ -481,7 +483,7 @@ export class AgentManager {
     const run = this.findRun(runId);
     if (run === null || isTerminalStatus(run.status)) return this.snapshot();
 
-    // The status is the cancellation signal â€” the loop checks it between steps.
+    // The status is the cancellation signal — the loop checks it between steps.
     // Keeping one source of truth means a cancelled run cannot look live.
     // A request already in flight is abandoned rather than left to finish into
     // a run nobody is watching.
@@ -624,7 +626,7 @@ export class AgentManager {
    * Adds an agent and selects it.
    *
    * The id is minted here rather than accepted from the renderer, so every
-   * handle in the roster is app-minted â€” the assumption `requireIdentifier`
+   * handle in the roster is app-minted — the assumption `requireIdentifier`
    * encodes everywhere else. At the cap, the call is a no-op: the roster is
    * bounded in the contract, not by the renderer's restraint.
    */
@@ -674,7 +676,7 @@ export class AgentManager {
    * Removes an agent, along with the runs that belong to it.
    *
    * The runs go because a run names its agent and nothing would resolve that
-   * name afterwards â€” `parsePersistedAgentState` already drops such runs on the
+   * name afterwards — `parsePersistedAgentState` already drops such runs on the
    * next load, so keeping them in memory would only make live state disagree
    * with restored state.
    *
@@ -864,8 +866,8 @@ export class AgentManager {
    * Drives one run from a task to an answer.
    *
    * This used to open with two written-out steps and a delay, standing in for a
-   * model loop that did not exist yet. It does now â€” the tool loop in
-   * `browser-agent.ts` on an API key, and the CLI's own loop over MCP â€” so the
+   * model loop that did not exist yet. It does now — the tool loop in
+   * `browser-agent.ts` on an API key, and the CLI's own loop over MCP — so the
    * theatre is gone and every step in the log after this one is something that
    * actually happened.
    *
@@ -894,7 +896,7 @@ export class AgentManager {
     const target =
       route.command !== null
         ? `the ${route.command} command`
-        : `${route.provider} Â· ${route.model}${
+        : `${route.provider} · ${route.model}${
             route.baseUrl === null ? "" : ` at ${route.baseUrl}`
           }`;
     const routeLabel = `${target}${route.inherited ? " (from the orchestrator)" : ""}`;
@@ -911,7 +913,7 @@ export class AgentManager {
        */
       context.length === 0
         ? `Using ${routeLabel}. No tabs were granted, so the browser tools have nothing to look at.`
-        : `Using ${routeLabel}. Granted:\n${context.map((tab) => `${tab.id} â€” ${tab.url}`).join("\n")}`,
+        : `Using ${routeLabel}. Granted:\n${context.map((tab) => `${tab.id} — ${tab.url}`).join("\n")}`,
       context.at(0)?.id ?? null
     );
 
@@ -1012,7 +1014,7 @@ export class AgentManager {
    *
    * Deliberately not "test the saved configuration". The button exists to answer
    * a question about a form, and testing what is already stored would answer a
-   * different one â€” leaving the user to apply a broken setting to find out.
+   * different one — leaving the user to apply a broken setting to find out.
    *
    * Nothing here is written. The stored credential is read exactly as a run
    * reads it and handed straight to the port, and what comes back is a code:
@@ -1103,7 +1105,7 @@ export class AgentManager {
     const snapshots = new SnapshotRegistry();
 
     /*
-     * Asked once, then remembered â€” including a refusal, so a user who said no
+     * Asked once, then remembered — including a refusal, so a user who said no
      * is not asked again every time the agent tries.
      */
     let interaction: Promise<boolean> | null = null;

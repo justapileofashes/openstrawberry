@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { PROVIDERS } from "../shared/agents.js";
 import {
   ALLOWED_CLI_PROGRAMS,
   CLI_INVOCATIONS,
@@ -6,6 +7,7 @@ import {
   callCli,
   childEnvironment,
   cliArguments,
+  hasCheckedInvocation,
   isAllowedCommand,
   isPassableModel,
   probeCli,
@@ -217,13 +219,32 @@ describe("cliArguments", () => {
     expect(cliArguments("codex", null).at(0)).toBe("exec");
   });
 
-  it("spawns a tool with no checked invocation exactly as it did before", () => {
-    // A guessed flag does not degrade a route, it breaks it: the tool exits
-    // non-zero before doing any work. These three are not installed anywhere
-    // their flags could be checked against.
-    for (const command of ["qwen", "kimi", "antigravity"]) {
-      expect(cliArguments(command, "some-model"), command).toEqual([]);
-    }
+  it("produces no argv for a program it has no checked invocation for", () => {
+    // Empty argv is what `callCli` now refuses on rather than spawning into, so
+    // this is the shape of the refusal rather than the shape of a bare spawn.
+    // `kimi` is the only one left: it is a real non-interactive CLI, but it can
+    // only be given a prompt in argv, which rule 3 forbids.
+    expect(cliArguments("kimi", "some-model")).toEqual([]);
+  });
+
+  it("asks qwen for one headless answer with its customisations off", () => {
+    /*
+     * Checked against the installed v0.22.3. The temptation was to copy the
+     * Gemini entry, since Qwen Code is a fork of it - but this build offers no
+     * `--approval-mode` and no `--skip-trust`, and an unrecognised option makes
+     * the tool exit non-zero before doing any work.
+     */
+    const args = cliArguments("qwen", null);
+    expect(args).toContain("--prompt=");
+    expect(args).toContain("--safe-mode");
+    expect(args).not.toContain("--approval-mode");
+    expect(args).not.toContain("--skip-trust");
+    // The model is appended when one is named, and cannot be read as a flag.
+    expect(cliArguments("qwen", "qwen3-coder-plus")).toEqual([
+      ...args,
+      "--model",
+      "qwen3-coder-plus"
+    ]);
   });
 
   it("asks opencode for its non-interactive entry point rather than its interface", () => {
@@ -317,7 +338,11 @@ describe("cliArguments with the browser attached", () => {
     expect(cliArguments("codex", null, CONFIG)).toEqual(cliArguments("codex", null));
     expect(cliArguments("gemini", null, CONFIG)).toEqual(cliArguments("gemini", null));
     expect(cliArguments("opencode", null, CONFIG)).toEqual(cliArguments("opencode", null));
-    expect(cliArguments("qwen", null, CONFIG)).toEqual([]);
+    // Qwen has an invocation but no browser one: `--safe-mode` disables MCP
+    // servers, so a config named beside it would never be read.
+    expect(cliArguments("qwen", null, CONFIG)).toEqual(cliArguments("qwen", null));
+    // And a program with no invocation at all still produces nothing to spawn.
+    expect(cliArguments("kimi", null, CONFIG)).toEqual([]);
   });
 
   it("falls back to the lean invocation when no session was opened", () => {
@@ -332,8 +357,11 @@ describe("supportsBrowserTools", () => {
     expect(supportsBrowserTools("C:\\tools\\claude.exe")).toBe(true);
   });
 
-  it("says no for every program without a checked invocation", () => {
-    for (const command of ["codex", "gemini", "opencode", "qwen", "kimi", "antigravity", "nope"]) {
+  it("says no for every program without a checked browser invocation", () => {
+    // Claude Code is the only one. Qwen has an invocation but no browser one:
+    // `--safe-mode` turns MCP servers off, so a server named beside it would
+    // never be contacted.
+    for (const command of ["codex", "gemini", "opencode", "qwen", "kimi", "nope"]) {
       expect(supportsBrowserTools(command), command).toBe(false);
     }
   });
@@ -657,21 +685,55 @@ describe("probeCli", () => {
     await expect(promise).resolves.toMatchObject({ ok: true });
   });
 
-  it("finds a tool with no checked flag rather than guessing one at it", async () => {
-    // A probe that failed on a wrong flag would report a working tool as broken.
-    const spawn = vi.fn();
-
-    await expect(
-      probeCli({ ...base, command: "qwen", spawn: spawn as unknown as SpawnPort })
-    ).resolves.toMatchObject({ ok: true });
-    expect(spawn).not.toHaveBeenCalled();
-  });
-
-  it("reports a tool that is not installed at all", async () => {
+  it("refuses a tool this build has no checked invocation for", async () => {
+    /*
+     * The test that matters most here, because the answer it replaces was a
+     * lie the user could act on. The probe used to fall through to "the file is
+     * on disk" for any program without a version flag - so the settings dialog
+     * reported the route as working, and the run that followed spawned the tool
+     * bare into its own terminal interface and sat there until the timeout.
+     *
+     * Being installed is not evidence a route works, and `kimi` is the case
+     * that proves it: it is a real, current, non-interactive CLI that this
+     * build still cannot drive, because it takes a prompt only in argv.
+     */
     const spawn = vi.fn();
 
     await expect(
       probeCli({ ...base, command: "kimi", spawn: spawn as unknown as SpawnPort })
+    ).resolves.toEqual({ ok: false, code: "command-unsupported" });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("refuses on the invocation before it asks whether the file is there", async () => {
+    // Reporting `command-missing` for an undriveable tool would send someone to
+    // install something that would still not run afterwards. The refusal this
+    // build can actually act on is the one reported, and it costs no lookup.
+    const spawn = vi.fn();
+
+    await expect(
+      probeCli({
+        ...base,
+        command: "kimi",
+        probe: windows([]),
+        spawn: spawn as unknown as SpawnPort
+      })
+    ).resolves.toEqual({ ok: false, code: "command-unsupported" });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("keeps naming a checked tool that is genuinely absent as missing", async () => {
+    // The unsupported check must not swallow this one: `opencode` has an entry,
+    // so "not on this machine" is still the true and useful answer for it.
+    const spawn = vi.fn();
+
+    await expect(
+      probeCli({
+        ...base,
+        command: "opencode",
+        probe: windows([]),
+        spawn: spawn as unknown as SpawnPort
+      })
     ).resolves.toEqual({ ok: false, code: "command-missing" });
     expect(spawn).not.toHaveBeenCalled();
   });
@@ -709,6 +771,50 @@ describe("probeCli", () => {
   });
 });
 
+describe("the CLI roster and the invocation table", () => {
+  /** Every CLI provider the settings dialog offers, by the program it runs. */
+  const offered = PROVIDERS.filter((descriptor) => descriptor.transport === "cli").map(
+    (descriptor) => descriptor.defaultCommand ?? ""
+  );
+
+  it("offers only programs the allowlist would run", () => {
+    for (const command of offered) {
+      expect(isAllowedCommand(command), command).toBe(true);
+    }
+  });
+
+  /*
+   * The gap, stated out loud.
+   *
+   * One offered program has no checked invocation, so choosing it gets an
+   * immediate `command-unsupported` rather than a run. This test exists to keep
+   * that from being a quiet limitation: it fails both if a tool is wired up
+   * without this list being updated, and if an unchecked provider is added to
+   * the roster without anyone noticing.
+   *
+   * It was three. Qwen Code was installed and wired; Antigravity was withdrawn,
+   * being an IDE rather than a headless CLI. Kimi Code is the one that remains,
+   * and it is not waiting on someone to check it - it has been checked, and it
+   * offers no way to pass a prompt except in argv, which rule 3 forbids. See the
+   * note beside the invocation table.
+   */
+  const UNCHECKED: readonly string[] = ["kimi"];
+
+  it("knows exactly which offered programs it cannot yet drive", () => {
+    const unchecked = offered.filter((command) => !hasCheckedInvocation(command));
+    expect([...unchecked].sort()).toEqual([...UNCHECKED].sort());
+  });
+
+  it("drives every offered program that is not on that list", () => {
+    for (const command of offered.filter((entry) => !UNCHECKED.includes(entry))) {
+      expect(hasCheckedInvocation(command), command).toBe(true);
+      // A checked program must produce a real argv. An empty one is the bare
+      // spawn this module now refuses to make.
+      expect(cliArguments(command, null).length, command).toBeGreaterThan(0);
+    }
+  });
+});
+
 describe("callCli", () => {
   const base = {
     command: "claude",
@@ -726,6 +832,26 @@ describe("callCli", () => {
     child.close(0);
 
     await expect(promise).resolves.toEqual({ ok: true, text: "the answer" });
+  });
+
+  it("refuses a program it has no checked invocation for, without starting it", async () => {
+    /*
+     * `kimi` is on the allowlist and has no row in the invocation table, so
+     * there is no argv that would make it answer once and exit without putting
+     * the prompt on the command line. Spawned bare it would come up as its own
+     * terminal interface and hold the run for the full two-minute budget before
+     * reporting `timeout`, which reads as the tool being broken rather than as
+     * this build not knowing how to drive it.
+     *
+     * The assertion that nothing was spawned is the point: the refusal costs no
+     * process and no wait.
+     */
+    const spawn = vi.fn();
+
+    await expect(
+      callCli({ ...base, command: "kimi", spawn: spawn as unknown as SpawnPort })
+    ).resolves.toEqual({ ok: false, code: "command-unsupported" });
+    expect(spawn).not.toHaveBeenCalled();
   });
 
   it("never uses a shell", async () => {

@@ -179,7 +179,6 @@ export const PROVIDER_IDS = [
   "ollama",
   "claude-code",
   "codex",
-  "antigravity",
   "gemini-cli",
   "opencode",
   "kimi-code",
@@ -382,12 +381,25 @@ export const PROVIDERS: readonly ProviderDescriptor[] = [
   },
   cliPreset("claude-code", "Claude Code", "claude"),
   cliPreset("codex", "Codex", "codex"),
-  cliPreset("antigravity", "Antigravity", "antigravity"),
   cliPreset("gemini-cli", "Gemini CLI", "gemini"),
   cliPreset("opencode", "OpenCode", "opencode"),
   cliPreset("kimi-code", "Kimi Code", "kimi"),
   cliPreset("qwen-code", "Qwen Code", "qwen")
 ];
+/*
+ * Antigravity was withdrawn rather than wired.
+ *
+ * It was listed as a CLI provider on the strength of its name being on the
+ * allowlist, and nothing about it had ever been checked. It is not on npm under
+ * any published name, and what ships is Google's IDE - a desktop application,
+ * not a program that reads a prompt on stdin and prints an answer. There is no
+ * invocation to write, so the entry could only ever have produced a refusal.
+ *
+ * Offering a provider that cannot work is worse than not offering it: it costs
+ * someone the time to select it, configure it, and find out. If Antigravity ever
+ * ships a headless CLI, restoring it is this line, an id in `PROVIDER_IDS`, a
+ * name in `ALLOWED_CLI_PROGRAMS`, and a checked row in `CLI_INVOCATIONS`.
+ */
 
 /** Null for anything not in the shipped list, so callers must handle the gap. */
 export function providerDescriptor(provider: string): ProviderDescriptor | null {

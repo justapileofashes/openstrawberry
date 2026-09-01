@@ -749,6 +749,8 @@ const TEST_FAILURE_TEXT: Readonly<Record<ProviderErrorCode, string>> = {
   "too-large": "The reply was larger than this app will read.",
   cancelled: "The test was cancelled.",
   "command-not-allowed": "That program is not one this app will run.",
+  "command-unsupported":
+    "This build has no checked way to run that program without a terminal. Pick another tool for now.",
   "command-missing": "That program was not found. Check that it is installed and on PATH.",
   "command-failed": "The command did not run successfully.",
   "no-output": "The command printed nothing."
