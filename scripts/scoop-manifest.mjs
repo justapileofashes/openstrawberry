@@ -43,8 +43,22 @@ async function main() {
    * unsigned build in the release workflow. Scoop's `$version` is substituted
    * into the download URL, so the manifest has to carry whatever the tag says or
    * autoupdate resolves to a URL that 404s.
+   *
+   * Which is why there is no default. This used to fall back to
+   * `v${packageJson.version}` — `v0.1.2`, a tag that has never existed — and
+   * silently wrote a manifest whose every URL pointed at nothing. A wrong hash
+   * reads to a user as a corrupt download; a wrong tag reads as a missing
+   * release. Neither is worth guessing at, so the tag is required.
    */
-  const tag = process.argv[2] ?? `v${packageJson.version}`;
+  const tag = process.argv[2];
+  if (tag === undefined || tag.trim() === "") {
+    console.error(
+      "No tag given. Pass the release tag this manifest is for:\n\n" +
+        "    pnpm scoop:manifest v0.1.2-alpha.3\n\n" +
+        "It is not derivable from package.json, which carries no prerelease suffix."
+    );
+    process.exit(1);
+  }
   if (!tag.startsWith("v")) {
     console.error(`Expected a tag beginning with "v", got ${tag}.`);
     process.exit(1);

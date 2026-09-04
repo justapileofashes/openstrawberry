@@ -40,7 +40,21 @@ async function main() {
     process.exit(1);
   }
 
-  const tag = process.argv[2] ?? `v${packageJson.version}`;
+  /*
+   * Required rather than defaulted, for the reason `scoop-manifest.mjs` spells
+   * out: `package.json` carries no prerelease suffix, so a fallback to
+   * `v${packageJson.version}` writes a cask whose every URL points at a tag that
+   * has never existed — and does it silently.
+   */
+  const tag = process.argv[2];
+  if (tag === undefined || tag.trim() === "") {
+    console.error(
+      "No tag given. Pass the release tag this cask is for:\n\n" +
+        "    pnpm homebrew:cask v0.1.2-alpha.3\n\n" +
+        "It is not derivable from package.json, which carries no prerelease suffix."
+    );
+    process.exit(1);
+  }
   if (!tag.startsWith("v")) {
     console.error(`Expected a tag beginning with "v", got ${tag}.`);
     process.exit(1);

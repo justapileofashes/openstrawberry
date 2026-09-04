@@ -88,6 +88,13 @@ jobs:
         if: steps.mode.outputs.unsigned == '1'
         run: pnpm release:unsigned
         env:
+          # The tag being built, which pnpm verify:config compares against the
+          # tag the README advertises. A release whose front page points at some
+          # other version fails here rather than publishing five dead download
+          # buttons. Empty for a workflow_dispatch dry run — github.ref_name is
+          # a branch there, and the check skips when this is unset rather than
+          # failing every dry run against a branch name.
+          OPENSTRAWBERRY_RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
           OPENSTRAWBERRY_ALLOW_UNSIGNED: "1"
           # Left on, electron-builder hunts the runner keychain for an identity,
           # finds nothing, and fails mid-package. Off, it packages the app
@@ -99,6 +106,8 @@ jobs:
         if: steps.mode.outputs.unsigned != '1'
         run: pnpm release
         env:
+          # See the unsigned step above for what this is and why it may be empty.
+          OPENSTRAWBERRY_RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
           # Absent secrets leave these empty, and release:preflight then refuses
           # the build with a message naming what is missing. That refusal is the
           # intended behaviour of a repository with no certificate configured —

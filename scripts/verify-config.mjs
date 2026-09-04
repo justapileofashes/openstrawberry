@@ -317,13 +317,134 @@ function verifyInstallerScript(build, manifest) {
   return problems;
 }
 
-const installerProblems = verifyInstallerScript(build, JSON.parse(readFileSync("package.json", "utf8")));
+/**
+ * Every artifact name a release actually produces.
+ *
+ * Read out of the source rather than imported from `dist/`, because this script
+ * runs before `pnpm build` in both the release chain and CI. It is the same
+ * table `verify:artifacts` imports once a build exists, so a README link and the
+ * release gate cannot disagree about what a release contains.
+ */
+function releaseArtifactNames() {
+  // The tables carry prose between their entries; a comment is not a name.
+  const source = readFileSync("src/shared/desktop-shell.ts", "utf8").replace(
+    /\/\*[\s\S]*?\*\//gu,
+    ""
+  );
+
+  const names = new Set();
+
+  for (const table of ["PLANNED_RELEASE_ARTIFACTS", "UPDATE_ONLY_ARTIFACTS"]) {
+    const body = new RegExp(`${table}[^{]*\\{([^}]*)\\}`, "u").exec(source);
+    if (body === null) return null;
+    for (const [, name] of body[1].matchAll(/:\s*"([^"]+)"/gu)) names.add(name);
+  }
+
+  return names;
+}
+
+/**
+ * Checks that the README advertises a release that will actually exist.
+ *
+ * This exists because of a bug it would have caught. The README names the
+ * release tag in ten places — three download buttons, five table rows, and the
+ * `scoop install` command — and that tag is the only thing tying those URLs to
+ * real files. A branch bumped every one of them to `v0.1.2-alpha.3` while the
+ * newest published tag was still `v0.1.2-alpha.2`, and nothing objected: the
+ * links are well formed, the build is green, and the failure is a 404 that only
+ * someone clicking the front page ever sees.
+ *
+ * Four checks, and the last is the one that matters at release time:
+ *
+ *   - Every download URL names the same tag. A partial bump is worse than none,
+ *     because some buttons work and the rest read as a broken mirror.
+ *   - Every artifact named is one a release produces.
+ *   - The tag is `v<version>` from package.json, optionally with a prerelease
+ *     suffix. This catches the reverse drift — a version bumped in package.json
+ *     and forgotten in the README — and it is why defaulting a generated
+ *     manifest to `v${version}` was wrong: `v0.1.2` is a tag that never existed.
+ *   - When OPENSTRAWBERRY_RELEASE_TAG is set, the README's tag equals it. The
+ *     release workflow sets it from the pushed tag, so tagging a release whose
+ *     README points elsewhere fails here rather than publishing.
+ */
+function verifyDownloadLinks(manifest) {
+  console.log("\nValidating the release the README advertises\n");
+
+  const problems = [];
+  const readme = readFileSync("README.md", "utf8");
+  const links = [...readme.matchAll(/releases\/download\/([^/\s)]+)\/([^)\s"']+)/gu)];
+
+  if (links.length === 0) {
+    console.log("  FAIL  README.md links to no release artifacts at all");
+    return 1;
+  }
+
+  const tags = [...new Set(links.map((link) => link[1]))];
+  const artifacts = [...new Set(links.map((link) => link[2]))];
+
+  if (tags.length > 1) {
+    problems.push(
+      `README.md advertises ${tags.length} different tags (${tags.join(", ")}) — a partial ` +
+        "version bump leaves some download links working and the rest returning 404"
+    );
+  }
+
+  const known = releaseArtifactNames();
+  if (known === null) {
+    problems.push(
+      "src/shared/desktop-shell.ts declares no PLANNED_RELEASE_ARTIFACTS or " +
+        "UPDATE_ONLY_ARTIFACTS to check the linked names against"
+    );
+  } else {
+    // A release asset rather than a build artifact, so it is not in that table:
+    // `scoop install <url>` fetches this manifest straight from the release.
+    known.add("openstrawberry.json");
+    for (const artifact of artifacts) {
+      if (!known.has(artifact)) {
+        problems.push(`README.md links to ${artifact}, which no release produces`);
+      }
+    }
+  }
+
+  for (const tag of tags) {
+    if (tag !== `v${manifest.version}` && !tag.startsWith(`v${manifest.version}-`)) {
+      problems.push(
+        `README.md advertises ${tag}, which is neither v${manifest.version} nor a ` +
+          "prerelease of it — package.json and the README disagree about which release this is"
+      );
+    }
+  }
+
+  const expected = (process.env.OPENSTRAWBERRY_RELEASE_TAG ?? "").trim();
+  if (expected.length > 0 && !tags.includes(expected)) {
+    problems.push(
+      `this release is tagged ${expected}, but README.md points at ${tags.join(", ")} — ` +
+        "publishing it would ship a front page whose download links miss this very release"
+    );
+  }
+
+  for (const problem of problems) console.log(`  FAIL  ${problem}`);
+
+  if (problems.length === 0) {
+    console.log(
+      `  ok    README.md advertises ${tags[0]}: ${artifacts.length} artifact(s), ` +
+        "each one a release produces"
+    );
+  }
+
+  return problems.length;
+}
+
+const manifest = JSON.parse(readFileSync("package.json", "utf8"));
+const installerProblems = verifyInstallerScript(build, manifest);
 
 for (const problem of installerProblems) console.log(`  FAIL  ${problem}`);
 if (installerProblems.length === 0) {
   console.log(`  ok    ${build.nsis.include} registers OpenStrawberry with Windows and unregisters it cleanly`);
 }
 
-if (failures > 0 || installerProblems.length > 0) process.exit(1);
+const downloadProblems = verifyDownloadLinks(manifest);
+
+if (failures > 0 || installerProblems.length > 0 || downloadProblems > 0) process.exit(1);
 
 console.log("\nEvery platform block validates, including those this machine cannot build.\n");
