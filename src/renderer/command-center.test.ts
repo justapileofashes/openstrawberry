@@ -1144,13 +1144,12 @@ describe("testSummary on a CLI route", () => {
 
   it("never claims a provider answered, because none was called", () => {
     /*
-     * A CLI route is checked against the allowlist rather than run, so a
-     * duration and an "answered" would both describe a request that was never
-     * made.
+     * A CLI route starts a program and reads a version, so a duration and an
+     * "answered" would both describe a request that was never made.
      */
     const line = testSummary({ kind: "passed", elapsedMs: 3 }, cli);
 
-    expect(line).toBe("claude is a program this build will run.");
+    expect(line).toBe("claude is installed and this build can start it.");
     expect(line).not.toContain("ms");
     expect(line).not.toContain("answered");
   });
@@ -1166,7 +1165,7 @@ describe("testSummary on a CLI route", () => {
   it("falls back rather than naming an empty program", () => {
     expect(
       testSummary({ kind: "passed", elapsedMs: 3 }, { isCli: true, command: "" })
-    ).toBe("That program is a program this build will run.");
+    ).toBe("That program is installed and this build can start it.");
   });
 
   it("reports a failure the same way whichever route it was", () => {

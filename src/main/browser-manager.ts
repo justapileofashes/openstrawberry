@@ -16,11 +16,13 @@
  * Getting this wrong produces an "Object has been destroyed" dialog on exit.
  */
 import { WebContentsView, type BrowserWindow, type Session } from "electron";
-import { writeFileSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { writeFileAtomically } from "./atomic-write.js";
 import {
   attachmentPlan,
   PANE_IDS,
   parsePersistedSession,
+  sanitizeTabTitle,
   toPersistedSession,
   visibleTabIds,
   type BrowserPaneId,
@@ -805,7 +807,10 @@ export class BrowserManager {
       ...tab.state,
       faviconUrl: sameOrigin ? tab.state.faviconUrl : null,
       url,
-      title: contents.getTitle() || displayHostname(url),
+      // Sanitised here, at the one point a page's own words become tab state.
+      // Everything downstream - the tab strip, `formatTabList`, `describeTab`,
+      // the session file - reads this field and none of them re-check it.
+      title: sanitizeTabTitle(contents.getTitle()) || displayHostname(url),
       isLoading: contents.isLoading(),
       canGoBack: contents.navigationHistory.canGoBack(),
       canGoForward: contents.navigationHistory.canGoForward(),
@@ -902,8 +907,24 @@ export class BrowserManager {
     }
   }
 
+  /**
+   * Writes the session whole or not at all.
+   *
+   * This was the one store still writing straight to its destination, which
+   * `atomic-write.ts` names as the case it exists for: `writeFileSync`
+   * truncates first and writes second, so a crash or a full disk between those
+   * two steps leaves a file that parses as no session and takes every open tab
+   * with it. Every other store here - agents, meetings, workflows, downloads,
+   * workspaces, credentials, the tracker list - already went through the helper.
+   *
+   * It also makes the owner-only mode real rather than aspirational. `mode` on
+   * `writeFileSync` applies only when the call creates the file, so passing
+   * `0o600` on a rewrite of an existing session did nothing at all; the helper
+   * writes a fresh temporary file every time and renames it, so the mode is
+   * applied on every write.
+   */
   private persistSession(): void {
     const session = toPersistedSession(this.snapshot());
-    writeFileSync(this.sessionFilePath, JSON.stringify(session), { encoding: "utf8", mode: 0o600 });
+    writeFileAtomically(this.sessionFilePath, JSON.stringify(session));
   }
 }

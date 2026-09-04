@@ -31,6 +31,55 @@ export type BrowserPaneId = (typeof PANE_IDS)[number];
 /** Guards against a runaway renderer opening unbounded native views. */
 export const MAX_TABS = 100;
 
+/**
+ * How much of a page's own title is kept.
+ *
+ * Long enough for any title worth reading, short enough that a page cannot spend
+ * an agent's context or a tab strip's width on one.
+ */
+export const MAX_TAB_TITLE_LENGTH = 300;
+
+/**
+ * Control characters and bidirectional overrides, which no title needs.
+ *
+ * The same set every other module here strips from externally-sourced display
+ * text, and it excludes tab, newline, and carriage return for the same reason
+ * they do: those are handled by the whitespace collapse below rather than here.
+ * Deleting them outright would run the words either side of them together, so
+ * `A<newline>B` would read as `AB` instead of `A B` - which loses the title
+ * rather than cleaning it, and is a worse answer than the one that is both
+ * readable and safe.
+ */
+const UNSAFE_DISPLAY = new RegExp(
+  "[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]",
+  "gu"
+);
+
+/**
+ * A page's title, reduced to something safe to display and to hand a model.
+ *
+ * `document.title` is a string the page chooses, and until this existed it went
+ * unchanged into three places that all read it as structured text: the tab
+ * strip, `formatTabList`, and `describeTab`. The last two are tab-separated
+ * lines in an agent's context, so a title containing a newline and a tab could
+ * write extra rows into the tab list - naming a tab id the run was never granted
+ * and an address it never visited. The tools would still refuse to act on that
+ * id, but the model would have been told something false by a page, in the one
+ * part of its context that is app-authored and therefore trusted.
+ *
+ * Collapsing whitespace is what closes that: after it there is exactly one line
+ * per tab and exactly three fields on it, whatever the page called itself. The
+ * words in a title remain the page's own, which is why the tools that return
+ * page *content* still wrap it - this makes the container trustworthy, not the
+ * text inside it.
+ */
+export function sanitizeTabTitle(value: string): string {
+  const cleaned = value.replace(UNSAFE_DISPLAY, "").replace(/\s+/gu, " ").trim();
+  return cleaned.length > MAX_TAB_TITLE_LENGTH
+    ? cleaned.slice(0, MAX_TAB_TITLE_LENGTH).trimEnd()
+    : cleaned;
+}
+
 /** Bounds pane geometry to something a real display could produce. */
 export const MAX_VIEWPORT_DIMENSION = 20_000;
 

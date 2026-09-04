@@ -633,7 +633,9 @@ describe("providerDescriptor", () => {
     expect(commands).toEqual({
       "claude-code": "claude",
       codex: "codex",
-      antigravity: "antigravity",
+      // Antigravity was withdrawn: it is Google's IDE rather than a headless
+      // CLI, so there was no invocation to write and the entry could only ever
+      // have produced a refusal.
       "gemini-cli": "gemini",
       opencode: "opencode",
       "kimi-code": "kimi",

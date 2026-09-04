@@ -29,8 +29,14 @@
     "package": "pnpm build && electron-builder --publish never",
     "package:dir": "pnpm build && electron-builder --dir",
     "checksums": "node scripts/checksums.mjs",
+    "comment:scoop:manifest": "Generates release/openstrawberry.json from the built zip's published checksum. Runs after checksums, because the hash is the manifest's only integrity claim and a typed one goes stale silently.",
+    "scoop:manifest": "node scripts/scoop-manifest.mjs",
+    "comment:homebrew:cask": "The same for macOS. Note that the cask it writes cannot install anything until the DMG is signed and notarised: Homebrew ends support for casks failing Gatekeeper on 2026-09-01 and removed --no-quarantine in 4.7. It is generated now so notarising is the only step left.",
+    "homebrew:cask": "node scripts/homebrew-cask.mjs",
     "verify:config": "node scripts/verify-config.mjs",
     "verify:artifacts": "node scripts/verify-artifacts.mjs",
+    "comment:verify:agent": "Drives the agent's browser loop in a real window against a real page, which is the one thing the unit suite cannot honestly do: synthesised input events, view compositing, and a native select are Chromium's behaviour rather than this code's. Needs a build and a display, so it is not part of `release` - CI would have to run it under a virtual display.",
+    "verify:agent": "electron scripts/verify-agent.mjs",
     "release:preflight": "node scripts/release-preflight.mjs",
     "release": "pnpm verify:config && pnpm release:preflight && pnpm check && pnpm test && pnpm build && electron-builder --publish never --config.mac.notarize=true && pnpm checksums && pnpm verify:artifacts",
     "comment:release:unsigned": "The same chain with notarisation off, for a deliberate unsigned prerelease. It is not a weaker gate wearing a different name: every step still runs, and both release:preflight and verify:artifacts refuse to proceed unless OPENSTRAWBERRY_ALLOW_UNSIGNED is set in the environment, which nothing here does.",
@@ -58,6 +64,7 @@
     "wait-on": "9.1.0"
   },
   "comment:nsis": "The artwork keys are the whole of what NSIS lets anyone restyle: two BMPs and two ICOs, produced by pnpm installer:art from the same tokens as the app. The buttons, the progress bar and the frame are Win32 common controls and stay the system's. oneClick is false because the sidebar is only drawn on the welcome and finish pages, and because a one-click install has nowhere to say that uninstalling keeps your data - which is the one thing the last screen of a browser's life ought to be clear about. The cost is two clicks; allowToChangeInstallationDirectory stays disabled, so those clicks are Next and Install rather than a directory decision nobody wants to make.",
+  "comment:win": "Two Windows targets, for two channels. The NSIS installer is what a person downloads and what winget would run, and it is the only one that registers the browser with Windows - the file associations and the default-browser candidacy both live in its script. The zip is the portable build Scoop extracts: Scoop unpacks an archive rather than executing a downloaded installer, which is why it is the one Windows channel that works without a certificate, and why it cannot make the app the system default. Both are distributed rather than update metadata, so pnpm verify:artifacts requires both.",
   "comment:build": "The mac block builds a DMG and a ZIP from one universal app. The DMG is what a person downloads; the ZIP is what the updater downloads, because Squirrel.Mac can only apply an update delivered as a ZIP - a mac channel shipping only a DMG publishes metadata pointing at a file it cannot install. Comment keys live out here: electron-builder validates its own blocks against a schema, and pnpm verify:config fails an unrecognised option inside one.",
   "build": {
     "appId": "io.openstrawberry.browser",
@@ -107,7 +114,8 @@
     "win": {
       "icon": "resources/icon.png",
       "target": [
-        "nsis"
+        "nsis",
+        "zip"
       ],
       "artifactName": "OpenStrawberry-win-x64.${ext}",
       "requestedExecutionLevel": "asInvoker",

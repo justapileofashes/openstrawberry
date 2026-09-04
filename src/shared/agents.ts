@@ -179,7 +179,6 @@ export const PROVIDER_IDS = [
   "ollama",
   "claude-code",
   "codex",
-  "antigravity",
   "gemini-cli",
   "opencode",
   "kimi-code",
@@ -234,6 +233,13 @@ export interface ProviderDescriptor {
    * True when the endpoint is the user's to name. Only the compatible-API entry
    * has one: for a named provider the endpoint is a property of the provider,
    * and letting it be edited would just be somewhere else for a key to be sent.
+   *
+   * Known gap: Moonshot and Qwen each run a separate service for mainland China
+   * and for everywhere else, on keys that are not interchangeable. Both presets
+   * default to the international endpoint and neither takes a base URL, so a
+   * user on the other side of that split has no way to say so. Closing it needs
+   * a third state — an endpoint that may be named rather than one that must be —
+   * which is a change to this contract and to the form, not to the transport.
    */
   readonly requiresBaseUrl: boolean;
   /**
@@ -375,12 +381,25 @@ export const PROVIDERS: readonly ProviderDescriptor[] = [
   },
   cliPreset("claude-code", "Claude Code", "claude"),
   cliPreset("codex", "Codex", "codex"),
-  cliPreset("antigravity", "Antigravity", "antigravity"),
   cliPreset("gemini-cli", "Gemini CLI", "gemini"),
   cliPreset("opencode", "OpenCode", "opencode"),
   cliPreset("kimi-code", "Kimi Code", "kimi"),
   cliPreset("qwen-code", "Qwen Code", "qwen")
 ];
+/*
+ * Antigravity was withdrawn rather than wired.
+ *
+ * It was listed as a CLI provider on the strength of its name being on the
+ * allowlist, and nothing about it had ever been checked. It is not on npm under
+ * any published name, and what ships is Google's IDE - a desktop application,
+ * not a program that reads a prompt on stdin and prints an answer. There is no
+ * invocation to write, so the entry could only ever have produced a refusal.
+ *
+ * Offering a provider that cannot work is worse than not offering it: it costs
+ * someone the time to select it, configure it, and find out. If Antigravity ever
+ * ships a headless CLI, restoring it is this line, an id in `PROVIDER_IDS`, a
+ * name in `ALLOWED_CLI_PROGRAMS`, and a checked row in `CLI_INVOCATIONS`.
+ */
 
 /** Null for anything not in the shipped list, so callers must handle the gap. */
 export function providerDescriptor(provider: string): ProviderDescriptor | null {

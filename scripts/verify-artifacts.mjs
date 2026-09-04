@@ -12,21 +12,29 @@
  *      exactly this. The signature is therefore checked against the file.
  *   3. Does the published checksum match the bytes on disk right now?
  *
- * The expected names come from `PLANNED_RELEASE_ARTIFACTS` in the compiled
- * shared module, so this script and the application cannot disagree about what a
- * release is called.
+ * The expected names come from `PLANNED_RELEASE_ARTIFACTS` and
+ * `UPDATE_ONLY_ARTIFACTS` in the compiled shared module, so this script and the
+ * application cannot disagree about what a release is called.
+ *
+ * Both lists are checked, not just the first. What a person downloads and what
+ * the update channel installs are different files on macOS, and verifying only
+ * the former proves nothing about the code that will replace this application on
+ * machines that have already trusted it once.
  */
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { createReadStream, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { access, readFile, stat } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const RELEASE_DIR = process.argv[2] ?? "release";
 
 /** Which planned artifacts this platform is responsible for. */
 const EXPECTED_BY_PLATFORM = {
-  win32: ["win-x64"],
+  // The installer a person downloads, and the portable archive Scoop extracts.
+  // Both are distributed, so both are verified; the zip is not update metadata.
+  win32: ["win-x64", "win-x64-portable"],
   darwin: ["mac-universal"],
   linux: ["linux-appimage", "linux-deb", "linux-rpm"]
 };
@@ -86,7 +94,83 @@ async function exists(path) {
 /* Signature checks                                                            */
 /* -------------------------------------------------------------------------- */
 
-function verifyWindowsSignature(path) {
+/**
+ * The path reaches PowerShell as data, never as part of the command.
+ *
+ * It used to be interpolated into a single-quoted string inside `-Command`, so a
+ * release directory containing an apostrophe - `argv[2]` is caller-supplied, and
+ * a checkout under a path like `C:\dev'work\` is a legal Windows path - would
+ * close the quote and let the rest be read as PowerShell. This is the same rule
+ * `src/main/cli-provider.ts` keeps for the tools it starts: nothing a caller
+ * supplied is ever handed to a shell parser. An environment variable crosses as
+ * a value and has no syntax to escape from.
+ */
+function verifyWindowsArtifact(path) {
+  if (!path.toLowerCase().endsWith(".zip")) {
+    verifyAuthenticode(path, path);
+    return;
+  }
+
+  /*
+   * The portable archive, which carries no signature of its own.
+   *
+   * An Authenticode check on a `.zip` does not fail informatively — it returns
+   * `UnknownError`, because the file has no signature slot to read. Reporting
+   * that as a verdict would be wrong in both directions: it reads as "unsigned"
+   * for a build that is signed, and once a certificate exists it would fail the
+   * whole release over a file that was never signable. The signature that
+   * matters is on the executable inside, which is what Scoop extracts and what
+   * a person eventually runs.
+   */
+  const expanded = mkdtempSync(join(tmpdir(), "openstrawberry-verify-"));
+  try {
+    execFileSync(
+      "powershell",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Expand-Archive -LiteralPath $env:OPENSTRAWBERRY_VERIFY_PATH -DestinationPath $env:OPENSTRAWBERRY_VERIFY_DEST -Force"
+      ],
+      {
+        stdio: "pipe",
+        env: {
+          ...process.env,
+          OPENSTRAWBERRY_VERIFY_PATH: path,
+          OPENSTRAWBERRY_VERIFY_DEST: expanded
+        }
+      }
+    );
+  } catch {
+    failSignature(`${path}: could not be expanded, so its signature was not verified`);
+    rmSync(expanded, { recursive: true, force: true });
+    return;
+  }
+
+  try {
+    const executable = readdirSync(expanded).find((entry) => entry.toLowerCase().endsWith(".exe"));
+    if (executable === undefined) {
+      failSignature(`${path}: contains no executable to verify`);
+      return;
+    }
+    verifyAuthenticode(join(expanded, executable), `${path} (${executable})`);
+  } finally {
+    rmSync(expanded, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The path reaches PowerShell as data, never as part of the command.
+ *
+ * It used to be interpolated into a single-quoted string inside `-Command`, so a
+ * release directory containing an apostrophe - `argv[2]` is caller-supplied, and
+ * a checkout under a path like `C:\dev'work\` is a legal Windows path - would
+ * close the quote and let the rest be read as PowerShell. This is the same rule
+ * `src/main/cli-provider.ts` keeps for the tools it starts: nothing a caller
+ * supplied is ever handed to a shell parser. An environment variable crosses as
+ * a value and has no syntax to escape from.
+ */
+function verifyAuthenticode(target, label) {
   let status;
   try {
     status = execFileSync(
@@ -95,37 +179,83 @@ function verifyWindowsSignature(path) {
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        `(Get-AuthenticodeSignature -LiteralPath '${path}').Status`
+        "(Get-AuthenticodeSignature -LiteralPath $env:OPENSTRAWBERRY_VERIFY_PATH).Status"
       ],
-      { encoding: "utf8" }
+      {
+        encoding: "utf8",
+        env: { ...process.env, OPENSTRAWBERRY_VERIFY_PATH: target }
+      }
     ).trim();
   } catch {
-    failSignature(`${path}: could not read the Authenticode signature`);
+    failSignature(`${label}: could not read the Authenticode signature`);
     return;
   }
 
-  if (status === "Valid") pass(`${path}: Authenticode signature Valid`);
-  else failSignature(`${path}: Authenticode status is ${status}, not Valid`);
+  if (status === "Valid") pass(`${label}: Authenticode signature Valid`);
+  else failSignature(`${label}: Authenticode status is ${status}, not Valid`);
 }
 
-function verifyMacSignature(path) {
+/**
+ * Verifies a signed macOS artifact, by whichever route its kind allows.
+ *
+ * A DMG is a disk image and `codesign` reads it directly. A ZIP is not a signed
+ * container at all - `codesign` on the archive itself fails whatever is inside
+ * it - so the only honest check is to expand it and verify the `.app` that
+ * comes out, which is exactly the thing Squirrel.Mac will install. Checking the
+ * archive and calling that a signature check would be worse than not checking:
+ * it would print a verdict about a file nobody runs.
+ *
+ * `assessType` differs for the same reason. A DMG is assessed as something being
+ * opened; an application bundle is assessed as something being executed.
+ */
+function verifyMacArtifact(path) {
+  if (!path.toLowerCase().endsWith(".zip")) {
+    verifyMacBundle(path, path, "open");
+    return;
+  }
+
+  const expanded = mkdtempSync(join(tmpdir(), "openstrawberry-verify-"));
   try {
-    execFileSync("codesign", ["--verify", "--deep", "--strict", path], { stdio: "pipe" });
-    pass(`${path}: codesign verification passed`);
+    // `ditto -x -k` is the tool that preserves the signed bundle's structure;
+    // plain `unzip` can drop extended attributes the signature covers.
+    execFileSync("ditto", ["-x", "-k", path, expanded], { stdio: "pipe" });
   } catch {
-    failSignature(`${path}: codesign verification failed`);
+    failSignature(`${path}: could not be expanded, so its signature was not verified`);
     return;
   }
 
   try {
-    // Gatekeeper's own judgement, which is what a user's machine applies. A DMG
-    // is assessed as an install source rather than as an executable.
-    execFileSync("spctl", ["--assess", "--type", "open", "--context", "context:primary-signature", path], {
-      stdio: "pipe"
-    });
-    pass(`${path}: Gatekeeper assessment passed (notarised)`);
+    const app = readdirSync(expanded).find((entry) => entry.endsWith(".app"));
+    if (app === undefined) {
+      failSignature(`${path}: contains no .app bundle to verify`);
+      return;
+    }
+    verifyMacBundle(join(expanded, app), `${path} (${app})`, "execute");
+  } finally {
+    rmSync(expanded, { recursive: true, force: true });
+  }
+}
+
+/** The two questions a macOS user's machine will ask of a bundle. */
+function verifyMacBundle(target, label, assessType) {
+  try {
+    execFileSync("codesign", ["--verify", "--deep", "--strict", target], { stdio: "pipe" });
+    pass(`${label}: codesign verification passed`);
   } catch {
-    failSignature(`${path}: Gatekeeper rejected the artifact — it is signed but not notarised`);
+    failSignature(`${label}: codesign verification failed`);
+    return;
+  }
+
+  try {
+    // Gatekeeper's own judgement, which is what a user's machine applies.
+    execFileSync(
+      "spctl",
+      ["--assess", "--type", assessType, "--context", "context:primary-signature", target],
+      { stdio: "pipe" }
+    );
+    pass(`${label}: Gatekeeper assessment passed (notarised)`);
+  } catch {
+    failSignature(`${label}: Gatekeeper rejected the artifact — it is signed but not notarised`);
   }
 }
 
@@ -141,8 +271,11 @@ async function main() {
   }
 
   let planned;
+  let updateOnly;
   try {
-    ({ PLANNED_RELEASE_ARTIFACTS: planned } = await import("../dist/shared/desktop-shell.js"));
+    ({ PLANNED_RELEASE_ARTIFACTS: planned, UPDATE_ONLY_ARTIFACTS: updateOnly } = await import(
+      "../dist/shared/desktop-shell.js"
+    ));
   } catch {
     console.error("Could not load dist/shared/desktop-shell.js. Run `pnpm build` first.");
     process.exit(1);
@@ -152,8 +285,19 @@ async function main() {
 
   const present = [];
 
-  for (const key of keys) {
-    const name = planned[key];
+  /*
+   * Everything this platform must produce: what a person downloads, plus what
+   * the update channel installs. The second group is the mac ZIP, and it is
+   * verified by exactly the same rules - a signature that is only checked on the
+   * artifact a human clicks proves nothing about the one that replaces the
+   * application on machines that already trust it.
+   */
+  const required = [
+    ...keys.map((key) => planned[key]),
+    ...keys.map((key) => updateOnly[key]).filter((name) => name !== undefined)
+  ];
+
+  for (const name of required) {
     const path = join(RELEASE_DIR, name);
 
     if (!(await exists(path))) {
@@ -170,8 +314,8 @@ async function main() {
     pass(`${name}: present (${(size / 1024 / 1024).toFixed(1)} MB)`);
     present.push({ name, path });
 
-    if (platform === "win32") verifyWindowsSignature(path);
-    else if (platform === "darwin") verifyMacSignature(path);
+    if (platform === "win32") verifyWindowsArtifact(path);
+    else if (platform === "darwin") verifyMacArtifact(path);
     else note(`${name}: Linux artifacts carry no embedded signature; the checksum is the claim`);
   }
 

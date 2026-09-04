@@ -35,6 +35,7 @@ export function usesCustomWindowControls(platform: string): boolean {
 export type ReleasePlatform =
   | "mac-universal"
   | "win-x64"
+  | "win-x64-portable"
   | "linux-appimage"
   | "linux-deb"
   | "linux-rpm";
@@ -42,10 +43,49 @@ export type ReleasePlatform =
 export const PLANNED_RELEASE_ARTIFACTS: Readonly<Record<ReleasePlatform, string>> = Object.freeze({
   "mac-universal": "OpenStrawberry-mac-universal.dmg",
   "win-x64": "OpenStrawberry-win-x64.exe",
+  /*
+   * The portable Windows build, which exists for Scoop.
+   *
+   * Scoop extracts an archive rather than running an installer, and that is the
+   * whole reason this target is here: an unsigned NSIS installer downloaded and
+   * executed is what SmartScreen inspects, while an archive Scoop unpacks is
+   * not. It is the one Windows channel that works today without a certificate.
+   *
+   * What it gives up is what the installer does *besides* copying files. The
+   * NSIS script registers OpenStrawberry as a candidate browser and claims the
+   * local-document file types; a portable extraction touches none of that, so a
+   * Scoop install can be launched and searched for but cannot be made the
+   * system default. The Start-menu entry is the manifest's doing rather than
+   * this build's - see `scripts/scoop-manifest.mjs`, which generates it.
+   */
+  "win-x64-portable": "OpenStrawberry-win-x64.zip",
   "linux-appimage": "OpenStrawberry-linux-x86_64.AppImage",
   "linux-deb": "OpenStrawberry-linux-amd64.deb",
   "linux-rpm": "OpenStrawberry-linux-x86_64.rpm"
 });
+
+/**
+ * Artifacts the update channel installs, which nobody downloads by hand.
+ *
+ * The list above is what a *person* fetches from a releases page. This is the
+ * other half, and leaving it out of that list was a hole in the release gate
+ * rather than a tidiness question: Squirrel.Mac can only apply an update
+ * delivered as a ZIP, so on macOS the DMG is what someone installs once and this
+ * ZIP is what every already-installed copy silently replaces itself with.
+ *
+ * `verify:artifacts` checked only the planned list, so the DMG's signature and
+ * notarisation were proven and the ZIP's were never looked at - and the run
+ * still printed "All checks passed". The artifact carrying code onto machines
+ * that already trust this application was the one artifact nothing verified.
+ *
+ * Windows and Linux need no equivalent. NSIS updates are delivered as the same
+ * `.exe` that is already checked, and Linux artifacts carry no embedded
+ * signature at all.
+ */
+export const UPDATE_ONLY_ARTIFACTS: Readonly<Partial<Record<ReleasePlatform, string>>> =
+  Object.freeze({
+    "mac-universal": "OpenStrawberry-mac-universal.zip"
+  });
 
 /**
  * Whether published artifacts and update metadata exist for this build to talk
@@ -66,6 +106,37 @@ export const PLANNED_RELEASE_ARTIFACTS: Readonly<Record<ReleasePlatform, string>
  * claims otherwise.
  */
 export const RELEASE_READY = true;
+
+/**
+ * Whether the artifacts this channel would fetch are signed.
+ *
+ * The fourth fact in the gate, and the one that was missing. The comment above
+ * already said that "there is a channel" and "its contents are vouched for" are
+ * separate facts and that conflating them is how an unsigned update ships while
+ * a boolean claims otherwise - but only the first of the two was ever consulted,
+ * so the second was documentation rather than a control. An update is the one
+ * feature that fetches code and runs it, and the whole of what stood between a
+ * published artifact and execution was a checksum in metadata served from the
+ * same place as the artifact.
+ *
+ * False until `docs/RELEASES.md`'s signing gate closes. Two platforms make the
+ * cost of leaving it true concrete: on Windows, `electron-updater` can only
+ * check a publisher name when there is a signature to read it from; on macOS,
+ * Squirrel.Mac cannot apply an unsigned update at all, so the channel there was
+ * offering a download that could never install.
+ */
+export const ARTIFACTS_SIGNED = false;
+
+/**
+ * Whether the channel may offer prereleases.
+ *
+ * False, and separate from the gate above rather than folded into it: these are
+ * different questions. The gate asks whether this build may update at all; this
+ * asks which releases count. It was hard-coded true at the one call site, which
+ * meant a stable channel silently included every alpha - and, with the gate
+ * open, that an unsigned prerelease was the *most likely* thing to be installed.
+ */
+export const ALLOW_PRERELEASE_UPDATES = false;
 
 /**
  * The update channel's own switch, mirroring `openstrawberryUpdateChannel` in

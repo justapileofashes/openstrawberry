@@ -87,7 +87,9 @@ import {
   type BrowserSnapshot
 } from "../shared/browser.js";
 import {
+  ALLOW_PRERELEASE_UPDATES,
   APP_ID,
+  ARTIFACTS_SIGNED,
   PROFILE_PARTITION,
   RELEASE_READY,
   UPDATE_CHANNEL_ENABLED,
@@ -114,7 +116,12 @@ import { DownloadManager } from "./download-manager.js";
 import { TrackerBlocker } from "./tracker-blocker.js";
 import { extractReaderDocument } from "./reader.js";
 import { callProvider, callProviderTurn } from "./http-provider.js";
-import { callCli, supportsBrowserTools, type SpawnedProcess } from "./cli-provider.js";
+import {
+  callCli,
+  probeCli,
+  supportsBrowserTools,
+  type SpawnedProcess
+} from "./cli-provider.js";
 import { BrowserMcpServer } from "./mcp-server.js";
 import { ScriptSandbox } from "./script-sandbox.js";
 import { PlanRunner } from "./plan-runner.js";
@@ -340,15 +347,17 @@ function requireWorkspaceStore(): WorkspaceStore {
 /**
  * The update runtime, created on first use.
  *
- * Its environment is three independent facts, assembled here where all three are
+ * Its environment is four independent facts, assembled here where all four are
  * actually known: whether this build is packaged, whether the product considers
- * itself release ready, and whether the channel is switched on.
+ * itself release ready, whether the artifacts it would fetch are signed, and
+ * whether the channel is switched on.
  */
 function requireUpdateManager(): UpdateManager {
   updateManager ??= new UpdateManager({
     environment: {
       packaged: app.isPackaged,
       releaseReady: RELEASE_READY,
+      artifactsSigned: ARTIFACTS_SIGNED,
       channelEnabled: UPDATE_CHANNEL_ENABLED
     },
     currentVersion: app.getVersion(),
@@ -365,14 +374,16 @@ function requireUpdateManager(): UpdateManager {
  * that must not update never loads `electron-updater` at all - the refusal is
  * not a branch inside the updater, it is the updater never existing.
  *
- * Prereleases are allowed deliberately: while the published artifacts are
- * prereleases, a channel that only accepted stable versions would find nothing
- * for as long as that is true, and report it as being up to date.
+ * Whether prereleases count is `ALLOW_PRERELEASE_UPDATES`, not a literal here.
+ * It was `true` at this call site, which made the alpha channel the default for
+ * everyone and, while the gate was open over unsigned artifacts, made an
+ * unsigned prerelease the most likely thing to be installed.
  */
 async function prepareUpdateTransport(): Promise<void> {
   const environment = {
     packaged: app.isPackaged,
     releaseReady: RELEASE_READY,
+    artifactsSigned: ARTIFACTS_SIGNED,
     channelEnabled: UPDATE_CHANNEL_ENABLED
   };
 
@@ -380,7 +391,7 @@ async function prepareUpdateTransport(): Promise<void> {
 
   try {
     updateTransport = await createElectronUpdaterTransport({
-      allowPrerelease: true,
+      allowPrerelease: ALLOW_PRERELEASE_UPDATES,
       log: (message) => console.warn(`[updates] ${message}`)
     });
   } catch (error) {
@@ -776,7 +787,7 @@ function createWindow(): void {
 
   /*
    * The OS keychain, as the credential store needs it. `createOsCipher` owns the
-   * judgement of when the platform's encryption is worth trusting â€” notably that
+   * judgement of when the platform's encryption is worth trusting — notably that
    * a keyringless Linux session does not count, however cheerfully
    * `safeStorage.isEncryptionAvailable()` answers.
    */
@@ -859,6 +870,19 @@ function createWindow(): void {
      */
     command: (request) =>
       callCli({
+        ...request,
+        cwd: app.getPath("userData"),
+        spawn: (command, args, spawnOptions) =>
+          spawn(command, [...args], spawnOptions) as unknown as SpawnedProcess
+      }),
+    /*
+     * Trying a local tool from the settings dialog. The same spawn and the same
+     * scratch directory, and nothing else in common with the call above: this
+     * request carries no prompt, so what it starts can only answer with a
+     * version and exit.
+     */
+    commandProbe: (request) =>
+      probeCli({
         ...request,
         cwd: app.getPath("userData"),
         spawn: (command, args, spawnOptions) =>
@@ -1557,7 +1581,7 @@ function registerIpcHandlers(): void {
   /*
    * Write-only. The key goes in and a status comes back; there is no channel
    * that reads one out, so the trusted process is the only place it exists.
-   * A refusal to store â€” no OS encryption available â€” throws, and the chrome
+   * A refusal to store — no OS encryption available — throws, and the chrome
    * avoids that path by reading `config.encryption` before offering the form.
    */
   registerTrustedHandler(
@@ -1636,7 +1660,7 @@ function registerIpcHandlers(): void {
   /*
    * Migration. Every channel below goes through the same router as everything
    * else, so each one verifies the sender is the chrome, validates the payload
-   * with no coercion, and redacts any failure â€” which matters more here than
+   * with no coercion, and redacts any failure — which matters more here than
    * anywhere else, because a failure in this subsystem is the one most likely to
    * be carrying a local path.
    */

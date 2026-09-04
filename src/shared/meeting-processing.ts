@@ -546,12 +546,22 @@ export function meetingErrorForProvider(code: ProviderErrorCode): MeetingErrorCo
     case "rate-limited":
     case "provider-error":
     case "too-large":
+    // The provider was reached and said no. Which "no" it was matters to
+    // someone configuring a route; to a reader it is the same outcome.
+    case "not-found":
+    case "bad-request":
+    case "context-length":
       return "provider-refused";
+    case "server-error":
+      return "provider-unavailable";
     case "bad-endpoint":
     case "network":
     case "timeout":
     case "redirected":
     case "command-failed":
+    // A configured tool that is not on this machine is the same thing to a
+    // reader as an endpoint that cannot be reached: check the configuration.
+    case "command-missing":
       return "provider-unavailable";
     default:
       return "internal";

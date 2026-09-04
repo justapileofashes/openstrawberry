@@ -320,12 +320,33 @@ interface Cue {
   readonly text: string;
 }
 
+/**
+ * A WebVTT voice tag, as `<v.class.class Speaker Name>`.
+ *
+ * The class segment excludes `.` as well as whitespace and `>`, and that
+ * exclusion is load-bearing rather than tidiness. Written as `\.[^\s>]+`, the
+ * body of a segment could itself contain dots, so a run like `.a.a.a.a` could be
+ * cut into groups in exponentially many ways - and on a cue that never supplies
+ * the `\s+` this pattern needs next, the engine tries all of them. Measured on
+ * the shape a cue can trivially have, that is roughly four times the work for
+ * every two extra segments: eighty milliseconds at twenty-four segments, about
+ * five seconds at thirty, and hours not far past that. This parser runs in the
+ * trusted process, so a single line in an imported subtitle file would hang the
+ * whole application rather than fail the import.
+ *
+ * Excluding the separator from the segment body makes the split unambiguous:
+ * there is exactly one way to read `.a.a.a`, so there is nothing to backtrack
+ * through. It is also the more faithful reading of the format, where a dot is
+ * what separates one class from the next and never appears inside one.
+ */
+const VOICE_TAG_PATTERN = /<v(?:\.[^\s>.]+)*\s+([^>]{1,80})>/u;
+
 /** Strips the markup a cue may carry, keeping any voice tag's speaker name. */
 function readCueText(lines: readonly string[]): { speaker: string | null; text: string } {
   const joined = lines.join(" ");
 
   let speaker: string | null = null;
-  const voice = /<v(?:\.[^\s>]+)*\s+([^>]{1,80})>/u.exec(joined);
+  const voice = VOICE_TAG_PATTERN.exec(joined);
   if (voice !== null && voice[1] !== undefined) speaker = voice[1].trim();
 
   const stripped = joined.replace(/<[^>]*>/gu, "").trim();

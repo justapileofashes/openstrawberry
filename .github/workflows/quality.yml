@@ -11,18 +11,41 @@ permissions:
 
 jobs:
   quality:
-    name: Install, type check, test, build
-    runs-on: ubuntu-latest
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      # One platform failing must not hide the others. A break that only shows
+      # on Windows is exactly the kind this matrix exists to catch, and a
+      # cancelled run would report it as "Linux passed".
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: Linux
+          # Added after a Windows-only defect survived a green suite: npm
+          # installs the local CLI providers as `.cmd` shims, and a shell-less
+          # spawn cannot start one. Every test injected its own spawn, so the
+          # only thing that would have caught it is running the suite here.
+          - os: windows-latest
+            name: Windows
+          - os: macos-latest
+            name: macOS
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v4
+      # Before setup-node, deliberately: `cache: pnpm` below resolves the store
+      # path by running pnpm, so pnpm has to exist by then. v6 is also the
+      # release that adds pnpm 11 support, which is the version pinned here.
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.8.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
+          # Explicit, and it has to stay explicit: v6 limited *automatic*
+          # package-manager detection to npm, so a pnpm project that leaned on
+          # detection would silently stop caching. Naming it here is unaffected.
           cache: pnpm
 
       - name: Install (frozen lockfile)

@@ -204,6 +204,48 @@ describe("parseTranscript: subtitle", () => {
     expect(segments[0]?.text).toBe("We should ship on Friday.");
   });
 
+  it("reads a voice tag carrying classes", () => {
+    // The classes are the reason the pattern has a repeated group at all, so a
+    // tag that uses them is what proves the narrowed group still reads one.
+    const vtt = [
+      "WEBVTT",
+      "",
+      "00:00:01.000 --> 00:00:04.000",
+      "<v.loud.first Ada Lovelace>Ship it.</v>",
+      ""
+    ].join("\n");
+
+    const { segments } = parseTranscript(vtt, "subtitle");
+    expect(segments[0]?.speaker).toBe("Ada Lovelace");
+    expect(segments[0]?.text).toBe("Ship it.");
+  });
+
+  it("does not backtrack exponentially on an unterminated voice tag", () => {
+    /*
+     * A cue of about ninety characters used to hang the trusted process for
+     * hours. `<v` followed by dotted segments and no whitespace denies the
+     * pattern the `\s+` it needs next, and while the class body could itself
+     * contain dots the engine had exponentially many partitions to try before
+     * concluding it had failed - roughly four times the work per two extra
+     * segments.
+     *
+     * Two thousand segments here, which under the old pattern is a number with
+     * no useful name. The timing assertion is what makes this a regression test
+     * rather than a parsing one: correctness alone would pass on either.
+     */
+    const cue = ["WEBVTT", "", "00:00:01.000 --> 00:00:04.000", `<v${".a".repeat(2000)}!`, ""].join(
+      "\n"
+    );
+
+    const started = Date.now();
+    const { segments } = parseTranscript(cue, "subtitle");
+    const elapsed = Date.now() - started;
+
+    expect(elapsed).toBeLessThan(1000);
+    // No voice tag closed, so there is no speaker - just the cue's own text.
+    expect(segments[0]?.speaker).toBeNull();
+  });
+
   it("strips cue markup", () => {
     const vtt = [
       "WEBVTT",

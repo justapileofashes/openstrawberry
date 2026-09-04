@@ -737,12 +737,21 @@ const TEST_FAILURE_TEXT: Readonly<Record<ProviderErrorCode, string>> = {
   timeout: "The provider did not answer in time.",
   redirected: "The endpoint redirected the request, which is refused.",
   unauthorised: "The stored key was rejected.",
-  "rate-limited": "The provider is rate limiting requests. Try again shortly.",
+  "rate-limited": "The provider is refusing further requests — a rate limit or a spent quota.",
+  "not-found":
+    "No such model at that address. Check the model id, and the base URL if you set one.",
+  "bad-request":
+    "The provider refused the request. This model may not accept tools, or may not accept a setting on this route.",
+  "context-length": "The conversation is longer than this model's context window.",
+  "server-error": "The provider is having trouble at its end. Try again shortly.",
   "provider-error": "The provider returned an error. Check the model name.",
   "malformed-reply": "The reply could not be read as a completion.",
   "too-large": "The reply was larger than this app will read.",
   cancelled: "The test was cancelled.",
   "command-not-allowed": "That program is not one this app will run.",
+  "command-unsupported":
+    "This build has no checked way to run that program without a terminal. Pick another tool for now.",
+  "command-missing": "That program was not found. Check that it is installed and on PATH.",
   "command-failed": "The command did not run successfully.",
   "no-output": "The command printed nothing."
 };
@@ -750,10 +759,10 @@ const TEST_FAILURE_TEXT: Readonly<Record<ProviderErrorCode, string>> = {
 /**
  * One line describing where a test got to. Null while nothing has been tried.
  *
- * `route` is what the pass line turns on, and it has to: a CLI route is checked
- * rather than called, so reporting that a provider answered — and how fast —
- * would describe a request that was never made. The two outcomes are not the
- * same claim, and the wording is where that has to show.
+ * `route` is what the pass line turns on, and it has to: a CLI route starts a
+ * program and reads a version, so reporting that a provider answered — and how
+ * fast — would describe a request that was never made. The two outcomes are not
+ * the same claim, and the wording is where that has to show.
  */
 export function testSummary(
   state: TestState,
@@ -769,7 +778,7 @@ export function testSummary(
       return route.isCli ? "Checking this program…" : "Trying this configuration…";
     case "passed":
       return route.isCli
-        ? `${route.command || "That program"} is a program this build will run.`
+        ? `${route.command || "That program"} is installed and this build can start it.`
         : `The provider answered in ${Math.max(1, Math.round(state.elapsedMs))} ms.`;
     case "failed":
       return TEST_FAILURE_TEXT[state.code];

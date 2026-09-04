@@ -99,12 +99,19 @@ const PROVIDER_ERROR_TEXT: Readonly<Record<ProviderErrorCode, string>> = {
   timeout: "it did not answer in time.",
   redirected: "it redirected the request, which is refused.",
   unauthorised: "the stored key was rejected.",
-  "rate-limited": "it is rate limiting requests.",
+  "rate-limited": "it is refusing further requests, from a rate limit or a spent quota.",
+  "not-found": "it has no such model at that address.",
+  "bad-request": "it refused the request; this model may not accept tools.",
+  "context-length": "the conversation is longer than this model's context window.",
+  "server-error": "it is having trouble at its end.",
   "provider-error": "it returned an error.",
   "malformed-reply": "its reply could not be read.",
   "too-large": "its reply was larger than will be read.",
   cancelled: "the run was cancelled.",
   "command-not-allowed": "that program is not one this app will run.",
+  "command-unsupported":
+    "this build has no checked way to run that program without a terminal, so it was not started.",
+  "command-missing": "that program was not found on this machine.",
   "command-failed": "the command did not run successfully.",
   "no-output": "the command printed nothing."
 };
@@ -112,8 +119,8 @@ const PROVIDER_ERROR_TEXT: Readonly<Record<ProviderErrorCode, string>> = {
 /**
  * Everything an agent may do to the browser.
  *
- * Narrow on purpose. `contentsFor` is the sharp edge â€” it hands out a live
- * `WebContents` â€” so it stays behind this port and is never reachable from the
+ * Narrow on purpose. `contentsFor` is the sharp edge — it hands out a live
+ * `WebContents` — so it stays behind this port and is never reachable from the
  * renderer, which only ever sees tab ids.
  */
 export interface BrowserPort {
@@ -131,7 +138,7 @@ export interface BrowserPort {
    *
    * What makes an element reference expire. A reference taken before a
    * navigation still resolves afterwards, to whatever now sits in that
-   * position â€” which is not a miss but a confident action on the wrong thing.
+   * position — which is not a miss but a confident action on the wrong thing.
    */
   readonly generationFor: (tabId: string) => number;
   /**
@@ -242,6 +249,21 @@ export type CommandPort = (request: {
   readonly mcpConfigPath: string | null;
 }) => Promise<ProviderResult>;
 
+/**
+ * Checking that a local tool is there, without asking it anything.
+ *
+ * Separate from `CommandPort` for the reason that makes it safe to call from a
+ * settings dialog: there is no prompt on this request and no field for one, so
+ * a build wired with it cannot start a billed session by accident. What it can
+ * do is find out whether the configured program exists in a form this app can
+ * execute - which on Windows is the difference between a route that works and
+ * one that fails on every run with nothing said about why.
+ */
+export type CommandProbePort = (request: {
+  readonly command: string;
+  readonly signal: AbortSignal;
+}) => Promise<ProviderResult>;
+
 export interface AgentManagerOptions {
   readonly statePath: string;
   readonly browser: BrowserPort;
@@ -256,6 +278,8 @@ export interface AgentManagerOptions {
   readonly providerTurn?: ProviderTurnPort;
   /** Absent means no process is ever started, and the run says so. */
   readonly command?: CommandPort;
+  /** Absent means a CLI route cannot be tried, and the dialog says so. */
+  readonly commandProbe?: CommandProbePort;
   /** Absent means no local tool is ever handed the browser over a socket. */
   readonly browserSessions?: BrowserSessionPort;
   /** Whether a given program can be handed a session at all. */
@@ -282,8 +306,8 @@ export const APPROVAL_TIMEOUT_MS = 180_000;
  * What a connection test asks for.
  *
  * As short as a request can be while still being a real one. The point is to
- * exercise the endpoint, the key, and the model name together â€” a request that
- * a gateway would accept but a model would reject proves nothing â€” so it is a
+ * exercise the endpoint, the key, and the model name together — a request that
+ * a gateway would accept but a model would reject proves nothing — so it is a
  * genuine completion, kept to a word so the user is not billed for curiosity.
  */
 export const PROVIDER_TEST_PROMPT = "Reply with the single word: ok";
@@ -321,6 +345,7 @@ export class AgentManager {
   private readonly provider: ProviderPort | null;
   private readonly providerTurn: ProviderTurnPort | null;
   private readonly command: CommandPort | null;
+  private readonly commandProbe: CommandProbePort | null;
   private readonly browserSessions: BrowserSessionPort | null;
   private readonly supportsBrowserTools: (command: string) => boolean;
   /** Passed to every tool call this runtime makes, so the set is one object. */
@@ -349,6 +374,7 @@ export class AgentManager {
     this.provider = options.provider ?? null;
     this.providerTurn = options.providerTurn ?? null;
     this.command = options.command ?? null;
+    this.commandProbe = options.commandProbe ?? null;
     this.browserSessions = options.browserSessions ?? null;
     // With no answer supplied, no program supports the browser. A default that
     // said yes would hand a session to a tool that has no way to load one.
@@ -366,8 +392,8 @@ export class AgentManager {
   /**
    * Restores companions and past runs, seeding a companion on first launch.
    *
-   * Every restored run comes back non-live â€” `parsePersistedAgentState`
-   * downgrades any running status to `paused` â€” so a restart can never resume an
+   * Every restored run comes back non-live — `parsePersistedAgentState`
+   * downgrades any running status to `paused` — so a restart can never resume an
    * action that was waiting on an approval.
    */
   public restore(): void {
@@ -457,7 +483,7 @@ export class AgentManager {
     const run = this.findRun(runId);
     if (run === null || isTerminalStatus(run.status)) return this.snapshot();
 
-    // The status is the cancellation signal â€” the loop checks it between steps.
+    // The status is the cancellation signal — the loop checks it between steps.
     // Keeping one source of truth means a cancelled run cannot look live.
     // A request already in flight is abandoned rather than left to finish into
     // a run nobody is watching.
@@ -600,7 +626,7 @@ export class AgentManager {
    * Adds an agent and selects it.
    *
    * The id is minted here rather than accepted from the renderer, so every
-   * handle in the roster is app-minted â€” the assumption `requireIdentifier`
+   * handle in the roster is app-minted — the assumption `requireIdentifier`
    * encodes everywhere else. At the cap, the call is a no-op: the roster is
    * bounded in the contract, not by the renderer's restraint.
    */
@@ -650,7 +676,7 @@ export class AgentManager {
    * Removes an agent, along with the runs that belong to it.
    *
    * The runs go because a run names its agent and nothing would resolve that
-   * name afterwards â€” `parsePersistedAgentState` already drops such runs on the
+   * name afterwards — `parsePersistedAgentState` already drops such runs on the
    * next load, so keeping them in memory would only make live state disagree
    * with restored state.
    *
@@ -840,8 +866,8 @@ export class AgentManager {
    * Drives one run from a task to an answer.
    *
    * This used to open with two written-out steps and a delay, standing in for a
-   * model loop that did not exist yet. It does now â€” the tool loop in
-   * `browser-agent.ts` on an API key, and the CLI's own loop over MCP â€” so the
+   * model loop that did not exist yet. It does now — the tool loop in
+   * `browser-agent.ts` on an API key, and the CLI's own loop over MCP — so the
    * theatre is gone and every step in the log after this one is something that
    * actually happened.
    *
@@ -870,7 +896,7 @@ export class AgentManager {
     const target =
       route.command !== null
         ? `the ${route.command} command`
-        : `${route.provider} Â· ${route.model}${
+        : `${route.provider} · ${route.model}${
             route.baseUrl === null ? "" : ` at ${route.baseUrl}`
           }`;
     const routeLabel = `${target}${route.inherited ? " (from the orchestrator)" : ""}`;
@@ -887,7 +913,7 @@ export class AgentManager {
        */
       context.length === 0
         ? `Using ${routeLabel}. No tabs were granted, so the browser tools have nothing to look at.`
-        : `Using ${routeLabel}. Granted:\n${context.map((tab) => `${tab.id} â€” ${tab.url}`).join("\n")}`,
+        : `Using ${routeLabel}. Granted:\n${context.map((tab) => `${tab.id} — ${tab.url}`).join("\n")}`,
       context.at(0)?.id ?? null
     );
 
@@ -988,16 +1014,21 @@ export class AgentManager {
    *
    * Deliberately not "test the saved configuration". The button exists to answer
    * a question about a form, and testing what is already stored would answer a
-   * different one â€” leaving the user to apply a broken setting to find out.
+   * different one — leaving the user to apply a broken setting to find out.
    *
    * Nothing here is written. The stored credential is read exactly as a run
    * reads it and handed straight to the port, and what comes back is a code:
    * neither the key nor the provider's reply survives this method.
    *
-   * A CLI route is not called at all. Running the program to see whether it runs
-   * would start a process, and possibly a billed session, to answer a question
-   * the user only asked about configuration â€” so the check is that the program
-   * is one this build will execute, which is the thing that actually varies.
+   * A CLI route is checked by starting the program and asking it nothing. The
+   * probe port has no prompt field, so this cannot open a billed session however
+   * it is wired - which is what makes it safe to do from a settings dialog.
+   *
+   * It used to check the allowlist alone. That was a question about this app's
+   * own table rather than about the machine, so a tool that was not installed,
+   * or installed in a form a shell-less spawn cannot start, passed the test and
+   * then failed every run. On Windows that was every one of them except Claude
+   * Code, whose installer ships a real executable.
    */
   public async testProvider(
     payload: ProviderTestPayload,
@@ -1011,10 +1042,20 @@ export class AgentManager {
     if (descriptor.transport === "cli") {
       const command = payload.command ?? descriptor.defaultCommand;
       if (command === null) return { ok: false, code: "unsupported-provider" };
-      if (this.command === null) return { ok: false, code: "unsupported-provider" };
-      return isAllowedCommand(command)
-        ? { ok: true, elapsedMs: Date.now() - startedAt }
-        : { ok: false, code: "command-not-allowed" };
+      if (this.commandProbe === null) return { ok: false, code: "unsupported-provider" };
+
+      // Refused here as well as inside the probe, so the answer to "would this
+      // app run that program" does not depend on a port being wired.
+      if (!isAllowedCommand(command)) return { ok: false, code: "command-not-allowed" };
+
+      try {
+        const probed = await this.commandProbe({ command, signal });
+        return probed.ok
+          ? { ok: true, elapsedMs: Date.now() - startedAt }
+          : { ok: false, code: probed.code };
+      } catch {
+        return { ok: false, code: "command-failed" };
+      }
     }
 
     if (this.provider === null) return { ok: false, code: "unsupported-provider" };
@@ -1064,7 +1105,7 @@ export class AgentManager {
     const snapshots = new SnapshotRegistry();
 
     /*
-     * Asked once, then remembered â€” including a refusal, so a user who said no
+     * Asked once, then remembered — including a refusal, so a user who said no
      * is not asked again every time the agent tries.
      */
     let interaction: Promise<boolean> | null = null;

@@ -1,12 +1,17 @@
 # Updates
 
-The in-app updater is **on**, against GitHub Releases, since v0.1.0-alpha.1, and
-has run against a real `electron-updater` transport since v0.1.1-alpha.1.
+The in-app updater is **built** against GitHub Releases, has run against a real
+`electron-updater` transport since v0.1.1-alpha.1, and is **gated shut** while
+the published installers are unsigned.
 
-It updates to unsigned prereleases, because that is what is published. Read
-[what that costs](#what-an-unsigned-channel-does-not-give-you) before assuming
-the channel is as safe as a signed one; the rest of this page describes a design
-that was built for signed artifacts and is running ahead of them.
+It was open over unsigned prereleases, and that was the wrong side of the trade.
+An update is the one feature that downloads code and executes it, and what stood
+between a published artifact and running it was a checksum served from the same
+host as the artifact — which detects corruption and vouches for nothing else.
+Read [what that costs](#what-an-unsigned-channel-does-not-give-you); the gate now
+enforces it rather than the page merely describing it.
+
+Until it opens, updating means downloading a new build from the releases page.
 
 ## States
 
@@ -32,16 +37,25 @@ The update panel surfaces exactly these states:
 
 ## Activation gate
 
-Updates require all three of these, and the conjunction is the safety property —
+Updates require all four of these, and the conjunction is the safety property —
 no single edit turns downloading-and-running-code on:
 
 1. `app.isPackaged` — a development build never updates itself,
 2. `RELEASE_READY` — published artifacts and metadata exist to talk to,
-3. `openstrawberryUpdateChannel.enabled` in `package.json`, mirrored by
+3. `ARTIFACTS_SIGNED` — those artifacts are signed, so what is about to run can
+   be checked against who published it,
+4. `openstrawberryUpdateChannel.enabled` in `package.json`, mirrored by
    `UPDATE_CHANNEL_ENABLED` — the maintainer's intent to publish updates at all.
 
-All three now hold in a packaged build. `updateGate` returns *why* it refused
-rather than a boolean, so the chrome can say something true when one does not.
+Three of the four hold in a packaged build today; `ARTIFACTS_SIGNED` is false, so
+the channel reports `not-signed` and refuses. `updateBlockers` returns *every*
+reason rather than the first, so a maintainer turning the channel on sees that
+signing is also outstanding instead of discovering it one refusal at a time.
+
+The third fact was previously a paragraph in `desktop-shell.ts` rather than a
+conjunct. That comment said, correctly, that conflating "there is a channel" with
+"its contents are vouched for" is how an unsigned update ships while a boolean
+claims otherwise — and then only the first of the two was consulted.
 
 ## How it is wired
 
@@ -83,9 +97,15 @@ Installers alone are not a release the updater can read:
 | `OpenStrawberry-mac-universal.zip` | Squirrel.Mac can only apply an update delivered as a ZIP. A mac channel with only a DMG points at a file it cannot install |
 | `*.blockmap` | Lets a Windows update fetch a delta rather than the whole installer |
 
-`allowPrerelease` is on. While the published artifacts are prereleases, a channel
-that accepted only stable versions would find nothing and report the build as up
-to date.
+`allowPrerelease` is off, and is `ALLOW_PRERELEASE_UPDATES` rather than a literal
+at the call site. It was hard-coded `true`, on the reasoning that a channel
+accepting only stable versions would find nothing while the published artifacts
+are prereleases and report the build as up to date. That reasoning was sound and
+its conclusion was still wrong: the fix for "there is nothing stable to offer" is
+to say so, not to enrol everyone in the alpha channel — and combined with an open
+gate over unsigned artifacts, it made an unsigned prerelease the *most likely*
+thing to be installed. When signing lands, this becomes a user setting rather
+than returning to a constant.
 
 ## What an unsigned channel does not give you
 

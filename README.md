@@ -13,9 +13,9 @@ privacy-aware migration. Real Chromium browsing, not a mockup.
 
 Pick your platform:
 
-[![Download for macOS](https://img.shields.io/badge/Download-macOS-f3f1f4?style=for-the-badge&logo=apple&logoColor=white&labelColor=1a191d)](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.2/OpenStrawberry-mac-universal.dmg)
-[![Download for Windows](https://img.shields.io/badge/Download-Windows-f3f1f4?style=for-the-badge&logo=windows&logoColor=white&labelColor=1a191d)](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.2/OpenStrawberry-win-x64.exe)
-[![Download for Linux](https://img.shields.io/badge/Download-Linux-f3f1f4?style=for-the-badge&logo=linux&logoColor=white&labelColor=1a191d)](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.2/OpenStrawberry-linux-x86_64.AppImage)
+[![Download for macOS](https://img.shields.io/badge/Download-macOS-f3f1f4?style=for-the-badge&logo=apple&logoColor=white&labelColor=1a191d)](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.3/OpenStrawberry-mac-universal.dmg)
+[![Download for Windows](https://img.shields.io/badge/Download-Windows-f3f1f4?style=for-the-badge&logo=windows&logoColor=white&labelColor=1a191d)](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.3/OpenStrawberry-win-x64.exe)
+[![Download for Linux](https://img.shields.io/badge/Download-Linux-f3f1f4?style=for-the-badge&logo=linux&logoColor=white&labelColor=1a191d)](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.3/OpenStrawberry-linux-x86_64.AppImage)
 
 > **These installers are unsigned and unnotarised.** Windows SmartScreen and
 > macOS Gatekeeper will warn about them. They carry no provenance beyond their
@@ -28,11 +28,31 @@ Every artifact, including the Linux packages the button row does not cover:
 
 | Platform | Installer |
 |---|---|
-| macOS (Apple silicon and Intel) | [`OpenStrawberry-mac-universal.dmg`](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.2/OpenStrawberry-mac-universal.dmg) |
-| Windows 10 and 11, 64-bit | [`OpenStrawberry-win-x64.exe`](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.2/OpenStrawberry-win-x64.exe) |
-| Linux — runs anywhere | [`OpenStrawberry-linux-x86_64.AppImage`](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.2/OpenStrawberry-linux-x86_64.AppImage) |
-| Linux — Debian and Ubuntu | [`OpenStrawberry-linux-amd64.deb`](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.2/OpenStrawberry-linux-amd64.deb) |
-| Linux — Fedora and RHEL | [`OpenStrawberry-linux-x86_64.rpm`](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.2/OpenStrawberry-linux-x86_64.rpm) |
+| macOS (Apple silicon and Intel) | [`OpenStrawberry-mac-universal.dmg`](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.3/OpenStrawberry-mac-universal.dmg) |
+| Windows 10 and 11, 64-bit | [`OpenStrawberry-win-x64.exe`](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.3/OpenStrawberry-win-x64.exe) |
+| Linux — runs anywhere | [`OpenStrawberry-linux-x86_64.AppImage`](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.3/OpenStrawberry-linux-x86_64.AppImage) |
+| Linux — Debian and Ubuntu | [`OpenStrawberry-linux-amd64.deb`](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.3/OpenStrawberry-linux-amd64.deb) |
+| Linux — Fedora and RHEL | [`OpenStrawberry-linux-x86_64.rpm`](https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.3/OpenStrawberry-linux-x86_64.rpm) |
+
+### Windows, with Scoop
+
+Scoop extracts a portable build rather than running an installer, so SmartScreen
+does not warn about it, and the manifest puts OpenStrawberry in the Start menu —
+so it turns up in taskbar search like any other application.
+
+```bash
+scoop install https://github.com/justapileofashes/openstrawberry/releases/download/v0.1.2-alpha.3/openstrawberry.json
+```
+
+What that install cannot do is make OpenStrawberry your default browser or claim
+file types: those are registry entries the NSIS installer writes and a portable
+extraction does not. Use the `.exe` above if you want it to be the default.
+
+### macOS, with Homebrew
+
+Not yet. Homebrew stopped supporting casks that fail Gatekeeper on 2026-09-01,
+so a cask cannot install an unsigned build — the cask is written and generated
+with each release, and starts working once the macOS artifacts are notarised.
 
 Or build it yourself — an unsigned local build is fine to run, and only
 distribution is gated:
@@ -44,10 +64,10 @@ pnpm install --frozen-lockfile && pnpm package
 ## Status
 
 There is **no stable release**. The current published version is
-**v0.1.2-alpha.2**, an unsigned prerelease — see [Download](#download). The
-in-app updater is on and will offer you further unsigned prereleases; it never
-checks or installs without being asked. Nothing in this repository should be
-treated as production software.
+**v0.1.2-alpha.3**, an unsigned prerelease — see [Download](#download). The
+in-app updater is **off** while the installers are unsigned, and says so with the
+reason; update by downloading a new build from the releases page. Nothing in this
+repository should be treated as production software.
 
 | Area | State |
 |---|---|
@@ -59,11 +79,11 @@ treated as production software.
 | HTTP providers and local CLI adapters | Built. A configured agent sends prompts to a provider and can start an allowlisted local program — see [`docs/SECURITY.md`](docs/SECURITY.md) for what each is permitted |
 | Review-first orchestration | Built. A plan is reviewed and approved before any step runs |
 | Browser fundamentals (downloads, tracker blocking, reader mode, media controls, tab groups, workspaces, command palette) | Built |
-| Updater | On, against GitHub Releases, with a real `electron-updater` transport behind the gate. Checking, downloading, and installing are three explicit user actions — nothing happens on launch and nothing installs itself. It updates to *unsigned* prereleases, and macOS cannot apply an unsigned update at all; see [`docs/UPDATES.md`](docs/UPDATES.md) |
-| Three-platform packaging | All five artifacts build and verify on their own runners. Neither the DMG nor the Linux packages have been launched on their platforms |
+| Updater | Built against GitHub Releases with a real `electron-updater` transport, and **gated shut**: the gate is a conjunction of four facts, and `ARTIFACTS_SIGNED` is false while the published installers are unsigned. An update is the one feature that fetches code and runs it, and a checksum served from the same place as the file is not a signature. Checking, downloading, and installing remain three explicit user actions for when it opens; see [`docs/UPDATES.md`](docs/UPDATES.md) |
+| Three-platform packaging | All six artifacts build and verify on their own runners, including the portable Windows ZIP that Scoop installs. Neither the DMG nor the Linux packages have been launched on their platforms |
 | Signed releases | Pipeline complete and enforced by tooling; blocked on signing credentials |
 
-See [`todo.md`](todo.md) for the working checklist.
+The working checklist is kept locally, outside the repository.
 
 ## Principles
 

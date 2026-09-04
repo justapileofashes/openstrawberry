@@ -18,8 +18,9 @@ import {
  */
 const BLOCKER_TEXT: Readonly<Record<UpdateBlocker, string>> = {
   "not-packaged": "This is a development build, which never replaces itself.",
-  "not-release-ready":
-    "There are no signed artifacts yet, so an update could not be verified as genuine.",
+  "not-release-ready": "No release has been published for this build to update to.",
+  "not-signed":
+    "The published installers are not signed yet, so an update could not be checked as genuine before it ran. Download a new version from the releases page instead.",
   "channel-disabled": "The update channel is switched off in this build."
 };
 

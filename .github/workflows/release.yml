@@ -36,19 +36,25 @@ jobs:
             name: Linux
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # Provenance records the commit, so the checkout must not be shallow
           # in a way that leaves `git rev-parse` without an answer.
           fetch-depth: 0
 
-      - uses: pnpm/action-setup@v4
+      # Before setup-node, deliberately: `cache: pnpm` below resolves the store
+      # path by running pnpm, so pnpm has to exist by then. v6 is also the
+      # release that adds pnpm 11 support, which is the version pinned here.
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.8.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
+          # Explicit, and it has to stay explicit: v6 limited *automatic*
+          # package-manager detection to npm, so a pnpm project that leaned on
+          # detection would silently stop caching. Naming it here is unaffected.
           cache: pnpm
 
       - name: Install (frozen lockfile)
@@ -88,6 +94,13 @@ jobs:
         if: steps.mode.outputs.unsigned == '1'
         run: pnpm release:unsigned
         env:
+          # The tag being built, which pnpm verify:config compares against the
+          # tag the README advertises. A release whose front page points at some
+          # other version fails here rather than publishing five dead download
+          # buttons. Empty for a workflow_dispatch dry run — github.ref_name is
+          # a branch there, and the check skips when this is unset rather than
+          # failing every dry run against a branch name.
+          OPENSTRAWBERRY_RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
           OPENSTRAWBERRY_ALLOW_UNSIGNED: "1"
           # Left on, electron-builder hunts the runner keychain for an identity,
           # finds nothing, and fails mid-package. Off, it packages the app
@@ -99,6 +112,8 @@ jobs:
         if: steps.mode.outputs.unsigned != '1'
         run: pnpm release
         env:
+          # See the unsigned step above for what this is and why it may be empty.
+          OPENSTRAWBERRY_RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
           # Absent secrets leave these empty, and release:preflight then refuses
           # the build with a message naming what is missing. That refusal is the
           # intended behaviour of a repository with no certificate configured —
@@ -112,8 +127,32 @@ jobs:
           # publishing is a decision made on a draft release, not by a build.
           GH_TOKEN: ""
 
+      # Scoop installs from a URL and a SHA-256, and the hash is the whole of
+      # that channel's integrity claim. Generated here, on the runner that just
+      # built and hashed the archive, because a hand-maintained manifest goes
+      # stale at exactly the moment it matters and a wrong hash reads to a user
+      # as a corrupt download.
+      - name: Generate the Scoop manifest
+        if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: pnpm scoop:manifest "${GITHUB_REF#refs/tags/}"
+
+      # The Homebrew cask, generated for the same reason and with one difference
+      # worth knowing: unlike the Scoop manifest, this is not an install source.
+      # A cask is consumed from a tap, so this file is produced to be copied into
+      # one. It also installs nothing until the DMG is notarised — Homebrew ends
+      # support for casks failing Gatekeeper from 2026-09-01 — so it is built
+      # ready rather than built working.
+      - name: Generate the Homebrew cask
+        if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: pnpm homebrew:cask "${GITHUB_REF#refs/tags/}"
+
       - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+        # Paired with download-artifact@v8 in the draft job below; the two halves
+        # have to stay on compatible majors, and v8 is the download release
+        # written against this one.
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}
           path: |
@@ -133,6 +172,11 @@ jobs:
             release/*.blockmap
             release/SHA256SUMS.txt
             release/provenance.json
+            # The Scoop manifest, which is a release asset rather than a build
+            # output: `scoop install <url to this file>` is the install command.
+            release/openstrawberry.json
+            # The Homebrew cask, for copying into a tap rather than installing from.
+            release/openstrawberry.rb
           if-no-files-found: error
           retention-days: 7
 
@@ -147,7 +191,11 @@ jobs:
       contents: write
 
     steps:
-      - uses: actions/download-artifact@v4
+      # v8 fails the run on a digest mismatch rather than logging a warning,
+      # which is the behaviour this job wanted anyway: the `sha256sum -c` below
+      # exists because artifacts crossed an upload and a download since they were
+      # hashed, and now that crossing is checked at both ends rather than one.
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
 
@@ -157,7 +205,8 @@ jobs:
           find artifacts -type f \
             \( -name '*.exe' -o -name '*.dmg' -o -name '*.AppImage' \
                -o -name '*.deb' -o -name '*.rpm' -o -name '*.zip' \
-               -o -name '*.blockmap' -o -name 'latest*.yml' \) \
+               -o -name '*.blockmap' -o -name 'latest*.yml' \
+               -o -name 'openstrawberry.json' -o -name 'openstrawberry.rb' \) \
             -exec cp {} dist-release/ \;
           # Each runner hashed only what it built, so the published manifest is
           # the concatenation. Sorted for a stable, reviewable file.
@@ -208,7 +257,7 @@ jobs:
           fi
 
       - name: Create draft release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           draft: true
           # Never marked latest automatically, and never announced by this
