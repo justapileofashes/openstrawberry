@@ -56,7 +56,7 @@ export const PLANNED_RELEASE_ARTIFACTS: Readonly<Record<ReleasePlatform, string>
    * local-document file types; a portable extraction touches none of that, so a
    * Scoop install can be launched and searched for but cannot be made the
    * system default. The Start-menu entry is the manifest's doing rather than
-   * this build's - see `packaging/scoop/`.
+   * this build's - see `scripts/scoop-manifest.mjs`, which generates it.
    */
   "win-x64-portable": "OpenStrawberry-win-x64.zip",
   "linux-appimage": "OpenStrawberry-linux-x86_64.AppImage",

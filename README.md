@@ -83,7 +83,7 @@ repository should be treated as production software.
 | Three-platform packaging | All six artifacts build and verify on their own runners, including the portable Windows ZIP that Scoop installs. Neither the DMG nor the Linux packages have been launched on their platforms |
 | Signed releases | Pipeline complete and enforced by tooling; blocked on signing credentials |
 
-See [`todo.md`](todo.md) for the working checklist.
+The working checklist is kept locally, outside the repository.
 
 ## Principles
 
