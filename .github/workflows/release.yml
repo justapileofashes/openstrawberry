@@ -36,19 +36,25 @@ jobs:
             name: Linux
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # Provenance records the commit, so the checkout must not be shallow
           # in a way that leaves `git rev-parse` without an answer.
           fetch-depth: 0
 
-      - uses: pnpm/action-setup@v4
+      # Before setup-node, deliberately: `cache: pnpm` below resolves the store
+      # path by running pnpm, so pnpm has to exist by then. v6 is also the
+      # release that adds pnpm 11 support, which is the version pinned here.
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.8.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
+          # Explicit, and it has to stay explicit: v6 limited *automatic*
+          # package-manager detection to npm, so a pnpm project that leaned on
+          # detection would silently stop caching. Naming it here is unaffected.
           cache: pnpm
 
       - name: Install (frozen lockfile)
@@ -143,7 +149,10 @@ jobs:
         run: pnpm homebrew:cask "${GITHUB_REF#refs/tags/}"
 
       - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+        # Paired with download-artifact@v8 in the draft job below; the two halves
+        # have to stay on compatible majors, and v8 is the download release
+        # written against this one.
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}
           path: |
@@ -182,7 +191,11 @@ jobs:
       contents: write
 
     steps:
-      - uses: actions/download-artifact@v4
+      # v8 fails the run on a digest mismatch rather than logging a warning,
+      # which is the behaviour this job wanted anyway: the `sha256sum -c` below
+      # exists because artifacts crossed an upload and a download since they were
+      # hashed, and now that crossing is checked at both ends rather than one.
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
 
@@ -244,7 +257,7 @@ jobs:
           fi
 
       - name: Create draft release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           draft: true
           # Never marked latest automatically, and never announced by this
